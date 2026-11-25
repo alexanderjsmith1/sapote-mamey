@@ -478,6 +478,9 @@ def test_figure_suite_zero_controls(tmp_path, monkeypatch, produce_figure):
             out = pathlib.Path(args.outdir)
             out.mkdir()
             (out / "current.svg").write_text("<svg/>", encoding="utf-8")
+            args._standard_artifacts = {"current.svg": "synthetic test digest"}
+        else:
+            args._standard_artifacts = {}
         return 0
 
     monkeypatch.setattr(chatgpt_commands, "render_figures_command", child)
@@ -561,3 +564,84 @@ def test_figure_suite_excluded_and_dry_run_controls(tmp_path, monkeypatch, mode)
         assert summary["sets"] == {}
         assert summary["ok"] is True
         assert summary["completion_state"] == "PASS"
+
+
+
+def test_figure_suite_empty_current_run_does_not_count_or_gather_previous_files(tmp_path):
+    import csv
+    from mamey import render_all_figures as subject
+
+    pkg = _synthetic_aggregate_package(tmp_path)
+    (pkg / "SYNTHETIC_4_triage_board.csv").write_text(
+        "BGC_ID,Contig,antiSMASH_Region,AB_auto,AF_auto\n", encoding="utf-8"
+    )
+    out = pkg / "figures_rendered"
+    out.mkdir()
+    prior = out / "prior.svg"
+    prior.write_text("<svg/>", encoding="utf-8")
+    assert subject._run_figure_suite(pkg)["status"] == "SKIPPED"
+    for sets in ({}, {"figure-suite": {"status": "ERRORED", "out": str(out)}},
+                 {"figure-suite": {"status": "SKIPPED", "out": str(out), "artifacts": {}}}):
+        result = subject.gather_figures(pkg, {"sets": sets})
+        assert result["gathered"] == 0
+        assert prior.is_file()
+        with open(result["manifest"], newline="") as stream:
+            assert list(csv.DictReader(stream)) == []
+
+
+def test_gather_refuses_changed_standard_artifact(tmp_path):
+    import hashlib
+    from mamey import render_all_figures as subject
+
+    pkg = _synthetic_aggregate_package(tmp_path)
+    out = pkg / "figures_rendered"
+    out.mkdir()
+    image = out / "top_antibacterial_leads.svg"
+    original = b"<svg/>"
+    image.write_bytes(original)
+    summary = {"sets": {"figure-suite": {
+        "status": "RAN", "out": str(out),
+        "artifacts": {image.name: hashlib.sha256(original).hexdigest()},
+    }}}
+    first = subject.gather_figures(pkg, summary)
+    assert first["gathered"] == 1
+    gathered = pkg / "figures" / ("figures_rendered__" + image.name)
+    image.write_bytes(b"<svg><text>changed</text></svg>")
+    second = subject.gather_figures(pkg, summary)
+    assert second["gathered"] == 0
+    assert len(second["copy_failures"]) == 1
+    assert gathered.read_bytes() == original
+
+
+def test_standard_gather_failed_publish_preserves_prior_copy(tmp_path, monkeypatch):
+    import hashlib
+    import pathlib
+    from mamey import render_all_figures as subject
+
+    pkg = _synthetic_aggregate_package(tmp_path)
+    source = pkg / "figures_rendered"
+    source.mkdir()
+    current = source / "test.svg"
+    current.write_bytes(b"<svg/>")
+    summary = {"sets": {"figure-suite": {
+        "status": "RAN", "out": str(source),
+        "artifacts": {current.name: hashlib.sha256(current.read_bytes()).hexdigest()},
+    }}}
+    gathered = pkg / "figures"
+    gathered.mkdir()
+    prior = gathered / "figures_rendered__test.svg"
+    prior.write_bytes(b"<svg><title>Previous</title></svg>")
+    replace = pathlib.Path.replace
+
+    def fail_publish(path, target):
+        if target == prior:
+            raise OSError("synthetic publish failure")
+        return replace(path, target)
+
+    monkeypatch.setattr(pathlib.Path, "replace", fail_publish)
+    result = subject.gather_figures(pkg, summary)
+    assert result["gathered"] == 0
+    assert "synthetic publish failure" in result["copy_failures"][0]["error"]
+    assert result["untracked_or_stale_files"] == [prior.name]
+    assert prior.read_bytes() == b"<svg><title>Previous</title></svg>"
+    assert not list(gathered.glob(".gather-*"))

@@ -7,7 +7,7 @@ cols<-c(Streptomyces=pal['Streptomyces'],"Other genera"=cfg$fallback,"No 16S seq
 names(cols)<-levels(d$group)
 target_lab<-c("Candida sp."="<i>Candida</i> sp.","E. coli"="<i>E. coli</i>","MRSA"="MRSA","P. larvae"="<i>P. larvae</i>")
 group_lab<-c("Streptomyces"="<i>Streptomyces</i>","Other genera"="Other genera","No 16S sequence"=prof$unassigned_label)
-N_Y<- -2    # n labels sit in a band below the zero line
+N_Y<- -4    # n labels sit in a band below the zero line, clear of the axis line whatever device draws the PNG (card 466 a06_n_labels_clear_axis)
 dodge<-position_dodge(.82)
 p<-ggplot(d,aes(target,pct,fill=group))+
  geom_col(position=dodge,width=.76,colour="white",linewidth=.3)+

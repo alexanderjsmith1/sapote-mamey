@@ -1,7 +1,7 @@
-# MODULE_MANIFEST.txt — tracked mamey/ module inventory (accretion gate baseline)
+# MODULE_MANIFEST.txt — generated mamey/ module inventory
 # Format: <relpath>\t<one-line purpose from module docstring>
 # Regenerated at cut time by tools/check_module_accretion.py --write.
-# The accretion gate fails a cut that ADDS a module not listed here without a
+# The accretion baseline is SOURCE_CHECKSUMS_SHA256.txt. Additions require a
 # Consolidates:/Accretion-justified: line in the CHANGELOG entry.
 
 mamey/__init__.py	(no docstring)
@@ -109,7 +109,7 @@ mamey/cohort_synthesis.py	cohort_synthesis.py — Gap 3: deterministic cross-str
 mamey/collection_figures.py	collection_figures.py — Metadata-gated cross-strain collection figure bundle.
 mamey/combined_report_builder.py	Portable preservation-first V7 + Mode B BGC report composition.
 mamey/companion_evidence.py	Bounded companion input admission and fresh-directory publication.
-mamey/companion_tools.py	Companion-tools registry loader + presence probe (v9.7.331, AMBER).
+mamey/companion_tools.py	Companion-tools registry loader + presence probe (v9.7.331).
 mamey/comparative_pairs.py	comparative_pairs.py — E2_Comparative_Pairs populator (v9.7.88, 9.7.88-J).
 mamey/comparator_coverage_scoring.py	Comparator-coverage scoring wire (CAT-01-class feature, D1 / v9.7.338 prototype).
 mamey/comparator_evidence.py	Normalize preliminary MiBIG/KCB and ClusterBlast per-gene evidence.
@@ -133,6 +133,7 @@ mamey/data/literature/_corpus/pubmed_ingest.py	pubmed_ingest.py — scalable Pub
 mamey/dedup_and_guard.py	Prototypes for: (A) dedup-on-ingest, (B) hardened release guard, (C) fragment claim-ceiling.
 mamey/deep_bgc_report.py	Portable, fail-closed deep BGC report builder.
 mamey/deep_data.py	deep_data.py — gene-level deep-data extraction + Mode B verdict scaffold (v9.7.46, B-9/F-10).
+mamey/deferral_check.py	Deferral check shared by tools/deferral_lint.py and the verify-guide / verify-modeb commands.
 mamey/degradation.py	degradation.py — v9.7.367 CANDIDATE (Indigo2 §1, the review lane-ruled 2026-08-15).
 mamey/deliverable_queue.py	deliverable_queue.py — resumable, autonomous strain-deliverable queue (.345).
 mamey/deliverables_registry.py	Registry-backed Sapote-Mamey deliverables menu.
@@ -388,6 +389,7 @@ mamey/tip_label.py	Source-aware display labels; machine tip keys and trees are n
 mamey/tool_database_reader.py	Manifest-bound read-only inspection, separate from ingestion and selection.
 mamey/tool_database_session.py	Candidate session extension of tool_database_reader; no new registry.
 mamey/tree_heatmap_panel.py	Tree-aligned quantitative heatmap panel — Figure Factory × phylogenomics integration.
+mamey/triage_selection.py	Resolve a package's triage-board file before a consumer reads it.
 mamey/two_pathway.py	two_pathway.py — gene-only multi-pathway detection (v9.7.127).
 mamey/unmatched_gene_addendum.py	Build a post-seal evidence packet for genes sparsely represented in named BGC references.
 mamey/validate.py	(no docstring)

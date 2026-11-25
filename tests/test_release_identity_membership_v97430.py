@@ -24,10 +24,13 @@ there would train operators to ignore the gate — the outcome this fix exists t
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / "tools" / "verify_release_identity.py"
@@ -120,7 +123,6 @@ def test_control_b_strict_membership_does_not_fail_a_complete_manifest(tmp_path)
 
 def test_membership_advisory_is_reported_in_json(tmp_path):
     """A machine reader must see the advisory too, in its own key, never mixed into errors."""
-    import json
     b = _mk_bundle(tmp_path, omit=["mamey/secret_payload.py"])
     r = _run(b, "--json")
     payload = json.loads(r.stdout)
@@ -150,3 +152,20 @@ def test_release_entry_points_require_strict_membership():
     release_sh = (ROOT / "tools" / "release.sh").read_text(encoding="utf-8")
     assert release_cut.count("verify_release_identity.py --strict-membership") >= 2
     assert 'verify_release_identity.py" --root "$SRC" --tiers-dir "$OUT" --strict-membership' in release_sh
+
+
+@pytest.mark.parametrize("kind", ["missing", "empty", "directory_with_zip_suffix"])
+def test_requested_tier_inventory_rejects_zero_archives(tmp_path, kind):
+    bundle = _mk_bundle(tmp_path, omit=[])
+    tiers = tmp_path / "tiers"
+    if kind != "missing":
+        tiers.mkdir()
+    if kind == "directory_with_zip_suffix":
+        (tiers / "example.zip").mkdir()
+
+    result = _run(bundle, "--tiers-dir", str(tiers), "--strict-membership", "--json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    receipt = json.loads(result.stdout)
+    assert receipt["status"] == "FAIL"
+    assert receipt["tier_zips_checked"] == 0
+    assert any("tier inventory" in message for message in receipt["errors"])

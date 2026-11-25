@@ -51,6 +51,13 @@ as notes). It records an owner's ruling that a family's genes do not belong in t
 Each moved gene keeps its rule-based category in category_before_override and the action in override; RUN_INFO.json
 counts moves per action and lists override families absent from the run.
 
+Gene moves: --gene-moves takes strain, locus_tag, target_category and optional gene_identity (strain / full contig /
+region / BGC alias / locus tag). An explicit identity must match a source row. Without it, a reused tag is held unless
+all matched rows have the same contig, coordinates, strand and protein length; missing or conflicting contig identity
+is held. Coordinate-consistent appearances in overlapping regions move together; this does not establish sequence
+identity. The move follows family overrides, and category_before_override keeps the rule-based category. RUN_INFO.json
+counts moved rows and reports listed genes not in the run. Other input columns remain in the supplied table.
+
 Group IDs: a group's ID is "G" + the first 10 hex characters of the SHA-256 of its centroid protein's sequence
 (upper case, trailing "*" removed), read from the genome's protein FASTA. The same centroid gives the same ID in any
 build; group_rank keeps the size order (most genomes first). If two centroids share a sequence, the second and later get
@@ -447,6 +454,43 @@ def read_excluded(path: Path | None) -> set[tuple[str, str]]:
     return {(r["strain"].strip(), r["contig"].strip()) for r in rows if r["strain"].strip() and r["contig"].strip()}
 
 
+def read_gene_moves(path: Path | None) -> dict[tuple[str, str], dict[str, str]]:
+    if path is None:
+        return {}
+    if not path.is_file():
+        raise CatalogError(f"--gene-moves not found: {path}")
+    with open(path, newline="") as stream:
+        reader = csv.DictReader(stream, delimiter="\t")
+        fields = reader.fieldnames or []
+        if len(fields) != len(set(fields)):
+            raise CatalogError(f"{path}: duplicate column names")
+        rows = list(reader)
+    if not rows or not {"strain", "locus_tag", "target_category"} <= set(fields):
+        raise CatalogError(f"{path}: needs columns strain, locus_tag, target_category")
+    out = {}
+    for r in rows:
+        if None in r or any(r.get(key) is None for key in ("strain", "locus_tag", "target_category")):
+            raise CatalogError(f"{path}: malformed row")
+        key = (r["strain"].strip(), r["locus_tag"].strip())
+        tgt = r["target_category"].strip()
+        if not all(key):
+            raise CatalogError(f"{path}: a row has a blank strain or locus_tag")
+        if tgt not in CAT_ORDER:
+            raise CatalogError(f"{path}: target_category {tgt!r} for {key[0]} {key[1]} is not a domain_reference category")
+        if key in out:
+            raise CatalogError(f"{path}: gene {key[0]} {key[1]} listed twice")
+        identity = (r.get("gene_identity") or "").strip()
+        if identity:
+            parts = [part.strip() for part in identity.split(" / ")]
+            absent = {"", "?", "unknown", "none", "null", "n/a", "-"}
+            if (len(parts) != 5 or any(part.lower() in absent for part in parts)
+                    or parts[0] != key[0] or parts[-1] != key[1]):
+                raise CatalogError(f"{path}: gene move identity is incomplete or conflicts with its key")
+            identity = " / ".join(parts)
+        out[key] = {"target": tgt, "gene_identity": identity}
+    return out
+
+
 def read_overrides(path: Path | None) -> dict[str, tuple[str, str]]:
     if path is None:
         return {}
@@ -576,7 +620,7 @@ def build(genomes_tsv: Path, root: Path, out: Path, gene_values: Path | None = N
           realign: Path | None = None, cluster_settings: str = "", read_top_hits: bool = True,
           source_aliases: list[tuple[str, str]] | None = None, exclude_contigs: Path | None = None,
           category_overrides: Path | None = None, previous_members: Path | None = None,
-          query_index: Path | None = None) -> dict:
+          query_index: Path | None = None, gene_moves: Path | None = None) -> dict:
     """Build the catalog into `out`. No output may exist yet; all outputs are published together at the end."""
     out.mkdir(parents=True, exist_ok=True)
     clash = [p.name for p in out.glob("ENZYME_*.tsv")] + [p.name for p in out.glob("SPECIFIC_*.tsv")]
@@ -585,7 +629,7 @@ def build(genomes_tsv: Path, root: Path, out: Path, gene_values: Path | None = N
     staged = StagedOutputs(out, CATALOG_OUTPUTS)
     try:
         info = _build(genomes_tsv, root, staged, gene_values, clusters, realign, cluster_settings, read_top_hits,
-                      source_aliases, exclude_contigs, category_overrides, previous_members, query_index)
+                      source_aliases, exclude_contigs, category_overrides, previous_members, query_index, gene_moves)
         staged.commit()
     except BaseException:
         staged.abort()
@@ -594,13 +638,16 @@ def build(genomes_tsv: Path, root: Path, out: Path, gene_values: Path | None = N
 
 
 def _build(genomes_tsv: Path, root: Path, out: "StagedOutputs", gene_values, clusters, realign, cluster_settings,
-           read_top_hits, source_aliases, exclude_contigs, category_overrides, previous_members, query_index) -> dict:
+           read_top_hits, source_aliases, exclude_contigs, category_overrides, previous_members, query_index,
+           gene_moves=None) -> dict:
     genomes = read_genomes(genomes_tsv, root)
     excluded = read_excluded(exclude_contigs)
     dropped: Counter = Counter()
     matched: set[tuple[str, str]] = set()
     overrides = read_overrides(category_overrides)
+    gmoves = read_gene_moves(gene_moves)
     moved: Counter = Counter()
+    move_candidates = defaultdict(list)
     contexts = {g["strain"]: read_gene_context(g["_gc"]) for g in genomes}
     names = smcog_names((c.get("gene_functions") or "", c.get("sec_met_domains") or [])
                         for recs in contexts.values() for rec in recs for c in rec.get("cds", []))
@@ -633,6 +680,20 @@ def _build(genomes_tsv: Path, root: Path, out: "StagedOutputs", gene_values, clu
                 if ov and cat in BIOSYNTHETIC and (ov[0] == "move_family" or broad_only(iv.get("Products", ""))):
                     cat, how = ov[1], ov[0]
                     moved[how] += 1
+                move_key = (s, c["locus_tag"])
+                if move_key in gmoves:
+                    contig = str(iv.get("Contig") or "").strip()
+                    cds_contig = str(c.get("contig") or "").strip()
+                    region = str(iv.get("antiSMASH_Region") or "").strip()
+                    absent = {"", "?", "unknown", "none", "null", "n/a", "-"}
+                    if (any(str(x or "").strip().lower() in absent for x in (s, b, contig, cds_contig, region))
+                            or cds_contig != contig):
+                        raise CatalogError(f"gene move identity unbound or conflicting: {region_id} / {c['locus_tag']}")
+                    try:
+                        start, end, strand, length = (int(c[k]) for k in ("start", "end", "strand", "aa_length"))
+                        physical = (contig, start, end, strand, length) if start >= 0 and end > start and strand in (-1, 1) and length > 0 else None
+                    except (KeyError, TypeError, ValueError):
+                        physical = None
                 val, (acc, org, de, pid), hold = bind_blastp(best.get((s, c["locus_tag"])), hits, s, c["locus_tag"],
                                                              read_top_hits)
                 genes.append(dict(strain=s, genus=g.get("genus", ""), block=g.get("block", ""),
@@ -643,6 +704,30 @@ def _build(genomes_tsv: Path, root: Path, out: "StagedOutputs", gene_values, clu
                                   domains=";".join(c.get("sec_met_domains") or []), products=iv.get("Products", ""),
                                   blastp_top10_mean=round(val, 2) if val != "" else "", blastp_hold=hold,
                                   top_hit_acc=acc, top_hit_organism=org, top_hit_pct=pid, top_hit_def=de))
+                if move_key in gmoves:
+                    move_candidates[move_key].append((genes[-1], physical))
+    for key, move in gmoves.items():
+        candidates = move_candidates.get(key, [])
+        if not candidates:
+            continue
+        anchor = move["gene_identity"]
+        if anchor:
+            selected = [(row, physical) for row, physical in candidates if row["gene_identity"] == anchor]
+            if len(selected) != 1:
+                raise CatalogError(f"gene move identity not uniquely present: {anchor}")
+            selected_physical = selected[0][1]
+            if len(candidates) > 1 and (selected_physical is None or any(physical is None for _, physical in candidates)):
+                raise CatalogError(f"gene move identity ambiguous across CDS records: {anchor}")
+            selected = [(row, physical) for row, physical in candidates
+                        if row is selected[0][0] or (selected_physical is not None and physical == selected_physical)]
+        else:
+            signatures = [physical for _, physical in candidates]
+            if len(candidates) > 1 and (any(physical is None for physical in signatures) or len(set(signatures)) != 1):
+                raise CatalogError(f"gene move identity ambiguous across CDS records: {candidates[0][0]['gene_identity']}")
+            selected = candidates
+        for row, _ in selected:
+            row["category"], row["override"] = move["target"], "move_gene"
+            moved["move_gene"] += 1
     order = lambda c: RANK.get(c, len(RANK))
     write_tsv(out / "ENZYME_GENES.tsv", genes)
     bycat, byfam, byblock = defaultdict(list), defaultdict(list), defaultdict(list)
@@ -683,11 +768,14 @@ def _build(genomes_tsv: Path, root: Path, out: "StagedOutputs", gene_values, clu
                 excluded_strains_not_in_run=sorted({a for a, _ in excluded} - {g["strain"] for g in genomes}),
                 overrides_listed=len(overrides), genes_moved_by_override=dict(sorted(moved.items())),
                 override_families_not_in_run=sorted(set(overrides) - {r["family"] for r in genes}),
+                gene_moves_listed=len(gmoves),
+                gene_moves_not_in_run=sorted(f"{a}\t{b}" for a, b in set(gmoves) - {(r["strain"], r["locus_tag"]) for r in genes}),
                 inputs=dict(genomes=dict(path=str(genomes_tsv), sha256=sha256(genomes_tsv)),
                             gene_values=dict(path=str(gene_values), sha256=sha256(gene_values)) if gene_values else None,
                             exclude_contigs=dict(path=str(exclude_contigs), sha256=sha256(exclude_contigs)) if exclude_contigs else None,
                             query_index=dict(path=str(query_index), sha256=sha256(query_index)) if query_index else None,
-                            category_overrides=dict(path=str(category_overrides), sha256=sha256(category_overrides)) if category_overrides else None))
+                            category_overrides=dict(path=str(category_overrides), sha256=sha256(category_overrides)) if category_overrides else None,
+                            gene_moves=dict(path=str(gene_moves), sha256=sha256(gene_moves)) if gene_moves else None))
     if clusters is not None:
         info.update(_specific(genes, out, clusters, realign, cluster_settings, genomes, previous_members))
     (out / "RUN_INFO.json").write_text(json.dumps(info, indent=1) + "\n")
@@ -822,6 +910,8 @@ def main(argv=None) -> int:
                    help="SPECIFIC_MEMBERS.tsv of an earlier build: write GROUP_CROSSWALK.tsv (earlier group -> current group)")
     p.add_argument("--category-overrides", type=Path,
                    help="TSV family, action (move_family|split_context), target_category: an owner's category ruling")
+    p.add_argument("--gene-moves", type=Path,
+                   help="TSV strain, locus_tag, target_category; optional gene_identity binds a ruling to a source row")
     p.add_argument("--exclude-contigs", type=Path, help="TSV with strain and contig columns: genes on these contigs are left out")
     p.add_argument("--emit-fasta", type=Path, help="write the pooled region-protein FASTA (<strain>|<locus_tag>) and stop")
     a = p.parse_args(argv)
@@ -840,7 +930,7 @@ def main(argv=None) -> int:
             old, new = spec.split("=", 1)
             aliases.append((old, new))
         build(a.genomes, a.root, a.out, a.gene_values, a.clusters, a.realign, a.cluster_settings, not a.no_top_hits,
-              aliases, a.exclude_contigs, a.category_overrides, a.previous_members, a.query_index)
+              aliases, a.exclude_contigs, a.category_overrides, a.previous_members, a.query_index, a.gene_moves)
     except CatalogError as e:
         p.error(f"REFUSED: {e}")
     return 0

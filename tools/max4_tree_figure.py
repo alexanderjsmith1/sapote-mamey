@@ -70,6 +70,7 @@ OPTIONS = {
     "GENUS_ROWS", "QUERY_GROUPS", "QUERY_GROUP_TITLE", "LEGEND_BOX", "LEGEND_KEY_PT",
     "STAR", "STAR_PT",   # opt-in tip star
     "SUPPORT_HALO", "SUPPORT_NUDGE_PT", "SUPPORT_SEED",   # opt-in support-label halo and nudge
+    "TYPE_MARK",   # bracket (default), superscript or unicode: how [Type] is drawn (house rule 7)
 }
 TEXT_KEYS = {"LAB": 8.0, "SMALL": 8.0, "HEAD": 8.5}
 MIN_PT = 8.0

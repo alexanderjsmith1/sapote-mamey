@@ -41,3 +41,25 @@ def test_without_root_the_printout_says_paths_were_not_checked(tmp_path):
     m.write_text(_manifest([f"a{i}.md" for i in range(1, 14)]))
     out = subprocess.run([sys.executable, str(TOOL), "--manifest", str(m)], capture_output=True, text=True).stdout
     assert "PASS" in out and "not checked on disk" in out
+
+
+def test_blank_artifact_tokens_refuse_with_or_without_disk_check(tmp_path):
+    text = _manifest([", ;"] * 13)
+    for root in (None, str(tmp_path)):
+        findings, _ = cds.check(text, "standard", artifact_root=root)
+        assert len(findings) == 13
+        assert all("COMPLETE requires a path" in finding for finding in findings)
+
+
+def test_leading_underscores_and_multiple_paths_are_preserved(tmp_path):
+    (tmp_path / "_review.txt").write_text("example")
+    (tmp_path / "summary.txt").write_text("example")
+    paths = ["`_review.txt`; summary.txt"] + ["_review.txt"] * 12
+    findings, _ = cds.check(_manifest(paths), "standard", artifact_root=str(tmp_path))
+    assert not findings
+
+
+def test_selected_root_must_exist_even_when_all_rows_are_skipped(tmp_path):
+    text = _manifest(["explicit reason"] * 13).replace("COMPLETE", "SKIPPED")
+    findings, _ = cds.check(text, "standard", artifact_root=str(tmp_path / "missing"))
+    assert len(findings) == 1 and "artifact root is not a directory" in findings[0]

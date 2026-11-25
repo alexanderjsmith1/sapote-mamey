@@ -39,28 +39,35 @@ def build(source, out, accessions, *, hmmfetch='hmmfetch', hmmpress='hmmpress'):
     targets = [out] + [Path(str(out) + suffix) for suffix in ('.h3f', '.h3i', '.h3m', '.h3p')] + [Path(str(out) + '.build_receipt.json')]
     if any(os.path.lexists(p) for p in targets):
         raise ValueError('existing output or index/receipt refused; choose fresh output paths')
-    for program in (hmmfetch, hmmpress):
-        if not shutil.which(program):
+    executables = {}
+    for role, program in (('hmmfetch', hmmfetch), ('hmmpress', hmmpress)):
+        located = shutil.which(program)
+        if not located:
             raise ValueError(f'{program} unavailable; install HMMER separately')
+        executables[role] = str(Path(located).absolute())
+    executable_bindings = {role: binding(path) for role, path in executables.items()}
     out.parent.mkdir(parents=True, exist_ok=True)
     published = []
     with tempfile.TemporaryDirectory(prefix='.scanner_build_', dir=out.parent) as td:
         staged = Path(td) / out.name
         with staged.open('wb') as stream:
             for selector in selectors:
-                result = subprocess.run([hmmfetch, str(source), selector], capture_output=True, check=True)
+                result = subprocess.run([executables['hmmfetch'], str(source), selector], capture_output=True, check=True)
                 found = re.findall(rb'^ACC\s+(PF\d{5}(?:\.\d+)?)\s*$', result.stdout, re.M)
                 if found != [selector.encode()] or len(re.findall(rb'^//\s*$', result.stdout, re.M)) != 1:
                     raise ValueError(f'{selector}: fetched output must contain exactly its one pinned model')
                 stream.write(result.stdout)
-        subprocess.run([hmmpress, str(staged)], check=True, capture_output=True)
+        subprocess.run([executables['hmmpress'], str(staged)], check=True, capture_output=True)
         staged_files = [staged] + [Path(str(staged) + suffix) for suffix in ('.h3f', '.h3i', '.h3m', '.h3p')]
         if any(not p.is_file() for p in staged_files):
             raise ValueError('hmmpress did not produce all four index files')
         if binding(source) != source_receipt or binding(accessions) != list_receipt:
             raise ValueError('source or accession list changed during build')
+        if {role: binding(path) for role, path in executables.items()} != executable_bindings:
+            raise ValueError('HMMER executable changed during build')
         receipt = {'status': 'COMPLETE_NEW_SOURCE_BUILD', 'source': source_receipt,
                    'accessions': list_receipt, 'selectors': selectors,
+                   'executables': executable_bindings,
                    'outputs': [{'path': str(target), 'sha256': binding(staging)['sha256']}
                                for target, staging in zip(targets, staged_files)]}
         staged_receipt = Path(td) / 'receipt.json'

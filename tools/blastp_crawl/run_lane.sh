@@ -4,7 +4,7 @@
 # Runs in the foreground; start it as a background task, one lane at a time, a minute apart.
 set -euo pipefail
 : "${SAPOTE_WORKSPACE_ROOT:?set SAPOTE_WORKSPACE_ROOT to the folder that holds Blastp RESULTS}"
-S="${1:?give a strain, e.g. AS-1}"
+S="${1:?give a strain in the expected AS-<number> format}"
 N="${S#AS-}"
 Q="_QUERIES_GAP_AS-${N}_K"
 [ -d "$SAPOTE_WORKSPACE_ROOT/Blastp RESULTS/$Q" ] || { echo "no query tree $Q under $SAPOTE_WORKSPACE_ROOT/Blastp RESULTS" >&2; exit 1; }

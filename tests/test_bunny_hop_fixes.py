@@ -119,9 +119,11 @@ def test_evidence_ledger_pandas_path_returns_dataframe():
     assert len(r) == 1
 
 
-def test_evidence_ledger_fallback_when_pandas_absent():
+def test_evidence_ledger_fallback_when_pandas_absent(monkeypatch):
     """With pandas blocked at import time, the builders must NOT raise —
     they must return a _RowList fallback."""
+    parent = importlib.import_module("mamey.mode_b")
+    monkeypatch.setattr(parent, "evidence_ledgers", None, raising=False)
     _real_import = builtins.__import__
 
     def _no_pandas(name, *args, **kwargs):
@@ -165,9 +167,11 @@ def test_evidence_ledger_fallback_when_pandas_absent():
         sys.modules.update(_saved_modules)
 
 
-def test_user_action_queue_fallback_sorts_by_priority():
+def test_user_action_queue_fallback_sorts_by_priority(monkeypatch):
     """The sort_values pandas call must have a working fallback that
     still produces sorted output."""
+    parent = importlib.import_module("mamey.mode_b")
+    monkeypatch.setattr(parent, "evidence_ledgers", None, raising=False)
     _real_import = builtins.__import__
 
     def _no_pandas(name, *args, **kwargs):

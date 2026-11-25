@@ -8,21 +8,21 @@ Bundle renderers write their name into each file they save:
 
 Verdicts:
   PASS          the file carries a Sapote-Mamey stamp
-  PASS_DERIVED  a caption-band copy (<stem>_with_caption.*) whose <stem>_plot_only.png passes
+  PASS_DERIVED  a stamped caption-band copy whose recorded plot and caption hashes match
   PLAIN_MPL     stamped by plain matplotlib: either a bundle tool that does not stamp yet, or a substitute
   UNKNOWN       no stamp either way: an unstamped R device, a screenshot, or another tool
 
 PLAIN_MPL and UNKNOWN are not proof of a substitution until every bundle renderer stamps its output.
 tests/test_figure_provenance_stamp.py keeps the list of bundle renderers that do not stamp yet.
 
-A stamp shows which code saved the file. It does not check the data, the design, or the science.
-Look at every figure as well.
+The stamp records the named renderer. A derivative check compares its recorded source
+hashes with local files. Inspect the design and review the data and claims separately.
 
 Usage: check_figure_provenance.py FOLDER [--tsv OUT.tsv] [--strict]
-  --strict  exit 1 if any figure is PLAIN_MPL or UNKNOWN
+  --strict  exit 1 if there are no figures or any is PLAIN_MPL or UNKNOWN
 """
 from __future__ import annotations
-import argparse, re, struct, sys, zlib
+import argparse, hashlib, re, struct, sys, zlib
 from collections import Counter
 from pathlib import Path
 
@@ -93,18 +93,49 @@ def stamp(path: Path) -> tuple[str, str]:
         return "PLAIN_MPL", text
     return "UNKNOWN", text or "no stamp"
 
+CAPTION_STAMP = re.compile(
+    r"Sapote-Mamey caption_band source_sha256=([0-9a-f]{64}) caption_sha256=([0-9a-f]{64})(?:;|$)"
+)
+
+
+def caption_binding(path: Path, evidence: str, stamped: dict) -> tuple[str, str]:
+    binding = CAPTION_STAMP.search(evidence)
+    if binding is None:
+        if "source_sha256=" in evidence or "caption_sha256=" in evidence:
+            return "UNKNOWN", "malformed caption source binding"
+        return "PASS", evidence + "; legacy caption stamp, source binding unverified"
+    base = path.stem.removesuffix("_with_caption")
+    source = path.with_name(base + "_plot_only.png")
+    caption = path.with_name(base + "_CAPTION.md")
+    missing = []
+    for member, expected in zip((source, caption), binding.groups()):
+        try:
+            with member.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        except FileNotFoundError:
+            missing.append(member.name)
+            continue
+        except OSError as exc:
+            return "UNKNOWN", f"derivative source unreadable: {member.name} ({type(exc).__name__})"
+        if digest != expected:
+            return "UNKNOWN", f"derivative source SHA-256 mismatch: {member.name}"
+    if missing:
+        return "PASS", evidence + "; source binding unverified (missing " + ", ".join(missing) + ")"
+    if stamped.get(source, ("UNKNOWN", ""))[0] != "PASS":
+        return "PASS", evidence + "; source hashes match, plot-only stamp unverified"
+    return "PASS_DERIVED", evidence + "; plot-only and caption SHA-256 match"
+
+
 def check(folder: Path) -> list[dict]:
     files = sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in EXTS)
     rows = {p: stamp(p) for p in files}
     out = []
     for p, (verdict, ev) in rows.items():
-        if verdict == "UNKNOWN" and "_with_caption" in p.stem:
-            # caption_band.py copies a plot_only PNG; its verdict follows the plot it was made from
-            src = p.with_name(p.stem.replace("_with_caption", "_plot_only") + ".png")
-            if src in rows and rows[src][0] == "PASS":
-                verdict, ev = "PASS_DERIVED", f"from {src.name}: {rows[src][1]}"
+        if verdict == "PASS" and p.stem.endswith("_with_caption") and "Sapote-Mamey caption_band" in ev:
+            verdict, ev = caption_binding(p, ev, rows)
         out.append(dict(verdict=verdict, path=str(p.relative_to(folder)), evidence=ev))
     return out
+
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -123,7 +154,7 @@ def main(argv=None) -> int:
     lines = [] if a.tsv else [f'{r["verdict"]:<13}{r["path"]}\t{r["evidence"]}' for r in rows]
     lines.append(f"{len(rows)} figures: " + ", ".join(f"{k} {n[k]}" for k in ("PASS", "PASS_DERIVED", "PLAIN_MPL", "UNKNOWN")))
     emit("\n".join(lines))
-    return 1 if a.strict and (n["PLAIN_MPL"] or n["UNKNOWN"]) else 0
+    return 1 if a.strict and (not rows or n["PLAIN_MPL"] or n["UNKNOWN"]) else 0
 
 if __name__ == "__main__":
     sys.exit(main())

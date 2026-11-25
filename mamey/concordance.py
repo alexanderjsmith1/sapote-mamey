@@ -35,7 +35,7 @@ class ConcordanceResult:
     anchor: str
     matched_compound: Optional[str]
     matched_genus: Optional[str]
-    # v9.7.352 (AMBER_CORRECTNESS FIX 1): the pipeline wiring in source_scans.run_source_scans
+    # v9.7.352 (pipeline wiring fix): the pipeline wiring in source_scans.run_source_scans
     # serialises matched_class + size_ok onto concordance_per_bgc, but the dataclass never carried
     # them, so building that dict threw AttributeError (silently caught -> every BGC stored as
     # NO_REFERENCE). Carry them here so the wiring emits the real verdict/class.

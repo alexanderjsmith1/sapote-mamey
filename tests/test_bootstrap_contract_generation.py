@@ -73,3 +73,19 @@ def test_divergent_discovery_alias_fails_then_regenerates(tmp_path):
     renderer.apply(tree)
     assert renderer.check(tree) == []
     assert renderer.apply(tree) == []
+
+
+def test_bootstrap_command_examples_parse_after_filling_placeholders():
+    import re
+    import shlex
+    from mamey.cli import build_parser
+
+    workflow = _contract()["workflow"]
+    commands = [stage["command"] for stage in workflow["stages"]]
+    commands.append(workflow["first_run_default"]["command"])
+    parser = build_parser()
+    for command in commands:
+        populated = re.sub(r"<[^>]+>", "example", command.replace("<N>", "3"))
+        args = parser.parse_args(shlex.split(populated)[2:])
+        if args.command == "run":
+            assert args.strain and args.input_zip

@@ -46,7 +46,8 @@ import gap_rescue_locus_map as glm  # noqa: E402
 
 def locus(prots, regions, rescue, label, bgc=None):
     """[(segment heading, [protein ids])]: the region first, then up to two SUPPORTED partner contigs (none without a
-    gap-rescue folder)."""
+    gap-rescue folder). A partner contig is drawn as its antiSMASH region holding the most partner genes, or, when
+    no region holds one, as the partner genes and 3 kb either side, labeled 'no region'."""
     bgc = bgc or rescue.name.split("_vs_")[0]
     reg = next(r for r in regions if r["identity"].endswith(f"/ {bgc}"))
     by_tag = {p["tag"]: q for q, p in prots.items()}
@@ -63,11 +64,15 @@ def locus(prots, regions, rescue, label, bgc=None):
     for contig, qs in sorted(part.items(), key=lambda kv: -len(kv[1]))[:2]:
         if contig == reg["contig"]:
             continue
+        # The partner piece is the antiSMASH region that holds the most supported partner genes (ties: contig order).
+        # Before v9.7.466 the contig's first region was drawn, so a partner gene outside region001 was never drawn
+        # although its contig was labeled as the partner.
         own = [x for x in regions if x["contig"] == contig]
-        if own:
-            x = own[0]
+        held = [sum(x["start"] <= prots[q]["start"] and prots[q]["end"] <= x["end"] for q in qs) for x in own]
+        if own and max(held) > 0:
+            x = own[held.index(max(held))]
             segs.append((f"{node(contig)} · {x['identity'].split(' / ')[3]}", within(contig, x["start"], x["end"])))
-        else:
+        else:  # no region on the contig, or none holds a partner gene: the partner genes and 3 kb either side
             lo = min(prots[q]["start"] for q in qs) - 3000
             hi = max(prots[q]["end"] for q in qs) + 3000
             segs.append((f"{node(contig)} · no region", within(contig, lo, hi)))
@@ -260,12 +265,15 @@ def draw(m, out, width_in=16.0, label_band=1.0):
             pk = [x for x in refs[0]["pairs"] if seg_of[x[0]] == k]
             if pk:
                 so[k] = vote(pk, lambda q: o1 * prots[q]["strand"], g1)
+    order = side_by_side_order(segs, refs[0], o1) if refs else list(range(len(segs)))
+    m["segment_draw_order"] = order
     m["segment_orientation"] = so
     # query row: contigs side by side, a gap between them
     span_total = sum(prots[qs[-1]]["end"] - prots[qs[0]]["start"] for _, qs in segs)
     gap = max(1500, span_total * .04)
     qx, segx, x = {}, [], 0.0
-    for k, (head, qs) in enumerate(segs):
+    for k in order:
+        head, qs = segs[k]
         a0, b0 = prots[qs[0]]["start"], max(prots[q]["end"] for q in qs)
         for q in qs:
             p = prots[q]
@@ -430,6 +438,17 @@ def _place(genes, o, off):
     """{gene index: (left, right, drawn strand)} for genes turned by o (+1/-1) and shifted by off (bp)."""
     return {x["i"]: (min(o * x["start"], o * x["end"]) + off, max(o * x["start"], o * x["end"]) + off, o * x["strand"])
             for x in genes}
+
+
+def side_by_side_order(segments, reference, orientation):
+    """Sort supported tracks by their median position on the displayed reference."""
+    ref_midpoints = {gene["i"]: orientation * (gene["start"] + gene["end"]) / 2
+                     for gene in reference["genes"]}
+    positions = {protein: ref_midpoints[index] for protein, index, *_ in reference["pairs"]}
+    def key(index):
+        matched = [positions[protein] for protein in segments[index][1] if protein in positions]
+        return statistics.median(matched) if matched else math.inf
+    return sorted(range(len(segments)), key=key)
 
 
 def aligned_layout(m, lane_gap=1500, side_gap=3000):
@@ -1365,7 +1384,8 @@ def write(m, out):
            "landscape_fallback": m.get("landscape_fallback", False),
            "gecco": m.get("gecco_drawn"), "gecco_bindings": m.get("gecco_bindings", []),
            "diamond_hits": m["n_hits"], "text_overlaps": m.get("text_overlaps", []),
-           "layout": m.get("aligned_layout", {"rule": "side by side (pre-ruling-234 layout)"}),
+           "layout": m.get("aligned_layout", {"rule": "side by side in top reference order",
+                                                "segment_draw_order": m.get("segment_draw_order")}),
            "reference_selection": "explicit SPEC roster" if m.get("explicit_spec_roster") else "ranked discovery matches",
            "reference_states": [{"accession": r["accession"], "pairs": len(r["pairs"]),
                                  "not_placed_reason": r.get("not_placed_reason")} for r in m["refs"]],

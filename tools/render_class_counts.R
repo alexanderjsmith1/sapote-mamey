@@ -1,10 +1,31 @@
 a <- commandArgs(TRUE); D <- a[1]; TOOLS <- a[2]; O <- a[3]
 source(file.path(TOOLS,"sapote_pub_layout.R")); source(file.path(TOOLS,"sapote_min_text.R"))
 suppressPackageStartupMessages({ library(dplyr); library(ggchicklet) })
-source(file.path(TOOLS,"sapote_pub_layout.R"))
 FAMCOL <- c(PKS = "#C44E52", NRPS = "#3C6E9F", RiPP = "#5E9A4E", Terpene = "#E0A030", `Other classes` = "#8C7AA9")
-s <- read.delim(file.path(D,"fig_016d_class_summary.tsv"), stringsAsFactors = FALSE) %>%
-  filter(family != "Saccharide", regions >= 3) %>% arrange(regions)
+input <- file.path(D, "fig_016d_class_summary.tsv")
+refuse <- function(reason) stop(paste("CLASS_COUNTS_INPUT_REFUSED:", reason), call. = FALSE)
+widths <- count.fields(input, sep = "\t", quote = '"', comment.char = "")
+widths <- widths[!is.na(widths)]
+if (length(widths) < 2L || any(widths != widths[1L]))
+  refuse("expected a header and complete TSV rows")
+s <- read.delim(input, check.names = FALSE, stringsAsFactors = FALSE)
+required <- c("display", "family", "regions", "genomes")
+if (anyDuplicated(names(s)) || !all(required %in% names(s)))
+  refuse("expected unique columns including display, family, regions and genomes")
+for (field in c("display", "family")) {
+  if (anyNA(s[[field]]) || any(!nzchar(trimws(s[[field]]))))
+    refuse(paste(field, "must be present on every row"))
+}
+for (field in c("regions", "genomes")) {
+  counts <- s[[field]]
+  if (!is.numeric(counts) || any(!is.finite(counts) | counts < 0 | counts != trunc(counts)))
+    refuse(paste(field, "must contain nonnegative whole counts"))
+}
+if (any(s$genomes > s$regions))
+  refuse("genomes cannot exceed regions")
+s <- filter(s, family != "Saccharide", regions >= 3) %>% arrange(regions)
+if (!nrow(s) || anyDuplicated(s$display) || any(!s$family %in% names(FAMCOL)))
+  refuse("expected eligible rows with unique display labels and known families")
 s$display <- factor(s$display, levels = s$display)
 s$lab <- paste0(s$regions, " (", s$genomes, ")")
 fams <- intersect(names(FAMCOL), unique(s$family))

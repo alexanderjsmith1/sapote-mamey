@@ -30,7 +30,7 @@ Then open `package_status.json`. It holds three status fields:
 | Field | What it tells you |
 |---|---|
 | `terminal_status` | How the run ended. Read this one first. `MAMEY_COMPLETE_WITH_ISSUES` means it finished and recorded issues. |
-| `validator_status` | The result of the last `validate`, for example `MAMEY_COMPLETE`. |
+| `validator_status` | The recorded base validator result. Older or packaging-time receipts can carry the manifest status. |
 | `package_status` | The package's recovery state. A normal run shows `MAMEY_COMPLETE`, even when it recorded issues. A failed fresh validation shows `PARTIAL_FAILED`. |
 
 Recovery markers in the package can also change `package_status`.
@@ -57,7 +57,9 @@ python mamey_run.py list-bgcs runs/EXAMPLE/package
 - `explain` prints the package status, taxonomy, source, assembly tier, BGC counts, the top
   leads and the first few issues. Its status line uses the terminal status in
   `package_status.json`, then `manifest.json`. If neither has one, it uses the earlier
-  status in `manifest_short.json`. Read the issues it lists too.
+  status in `manifest_short.json`. It also shows recorded validation and recovery separately.
+  A saved validation failure can appear alongside a successful run. Use `validate` on a working
+  copy for a current verdict, and read the issues it lists.
 - `list-bgcs` prints each region's full identity, products, boundary, scores and lead tier,
   in triage order. It hides rows for primary metabolism, mobile elements and standing-rule
   exclusions. Add `--include-dropped` to show them.
@@ -94,7 +96,8 @@ python mamey_run.py validate runs/EXAMPLE/package --workbook-strict
 ```
 
 Replace the path with your review copy. It prints a JSON result, then a
-`WORKBOOK_CONTENT` block. Read both.
+`WORKBOOK_CONTENT` block. Read both. When the receipt is written, `validation_command` records
+the exit code, workbook result and whether you requested strict mode.
 
 `--workbook-strict` fails the check if the workbook is missing or its content check fails.
 The content check reads four sheets: `BGC_Inventory`, `Triage_Board`,
@@ -103,9 +106,11 @@ cell must be blank, `PENDING`, or an ID listed in `EXAMPLE_2_inventory.csv`.
 
 Two results need a closer look:
 
-- **`bgc_id_authority: FORMAT_ONLY`.** The check could not use the inventory, so it only
-  checked that IDs look like `BGC` plus three or more digits. It did not check that they
-  belong to this package.
+- **`bgc_id_authority: FORMAT_ONLY`.** The check verified the shape of each ID because
+  package inventory membership was unavailable. The warning leaves the strict command's
+  exit status unchanged. Check for `PACKAGE_INVENTORY` before reporting membership.
+  `inventory_binding` records the CSV filename and SHA-256 when available and explains
+  why the inventory could not be used. A readable inventory with no IDs admits none.
 - **`package_status_receipt_write: FAILED`.** Validation ran, but the saved status was not
   updated. Trust the printed result, not the file.
 

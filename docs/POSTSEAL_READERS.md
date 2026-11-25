@@ -11,6 +11,11 @@ writes `seal_status.json`. Commands that read a sealed package write their outpu
 under `runs/EXAMPLE/post_seal/`, outside the package. Some commands still write
 inside the package, as the section "Commands that write into the package" says.
 
+`validate` and `seal-package` use the same workbook selection. Multiple eligible
+workbooks produce an ambiguity finding. A format-only ID check produces a warning in
+the seal report. Check the inventory and full locus identities before carrying workbook
+rows into a report.
+
 In every command below, replace `EXAMPLE` with your run label. Run them from the
 program folder.
 
@@ -49,6 +54,8 @@ python mamey_run.py compile-report runs/EXAMPLE/package --pdf
 The command stops if a narrative section is still empty or artwork is missing. Read
 the error. Do not add `--allow-unfilled-pdf` just to get a file. A run with locus
 maps turned off also skips figure drawing at compile time.
+
+The PDF route checks its output names before preparing artwork. A retained PDF, render-input Markdown or renderer sidecar stops a rerun. Choose a fresh `--out` path or use `--replace-pdf` to replace the earlier PDF files. If that render fails, it restores the earlier set.
 
 The PDF is made with ReportLab. If that fails, Pandoc with XeLaTeX is the fallback.
 Turning SVG figures into images needs CairoSVG, `rsvg-convert` or Inkscape. To check

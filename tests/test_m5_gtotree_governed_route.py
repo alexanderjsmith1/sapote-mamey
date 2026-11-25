@@ -324,3 +324,26 @@ def test_direct_mapped_versioned_query_and_unique_tip_roster_refuse_before_iqtre
     # The distinct pre-existing filename ingress still stems actual filenames.
     assert runner._load_module(str(ROOT / "tools/gtotree_execution_gate.py"), "legacy_filename_query_control").declared_query_tips(
         ["SYNTHETIC_QUERY"], query_tips=["SYNTHETIC_QUERY.fna"]) == {"SYNTHETIC_QUERY"}
+
+
+@pytest.mark.parametrize("replacement, problem", [
+    ("", "EMPTY_SEQUENCE"),
+    ("A", "UNEQUAL_SEQUENCE_LENGTHS"),
+])
+def test_discovery_holds_invalid_alignment_even_when_receipt_matches(synthetic, monkeypatch, replacement, problem):
+    root, work, status = _completed_native_route(synthetic, monkeypatch)
+    artifact = status["completed_artifacts"]["alignment"]
+    alignment = Path(artifact["path"])
+    lines = alignment.read_text().splitlines()
+    assert lines[0].startswith(">") and len(lines[1]) > 1
+    lines[1] = replacement
+    alignment.write_text("\n".join(lines) + "\n")
+    artifact.update(sha256=rt.sha256(alignment), bytes=alignment.stat().st_size)
+    json_put(work / "run_status.json", status)
+
+    receipt = synthetic.root / "HELD_ALIGNMENT_FORMAT.json"
+    assert planner.discover_outputs(SimpleNamespace(run_dir=str(root), receipt=str(receipt))) == 2
+    result = json.loads(receipt.read_text())
+    assert result["status"] == "HOLD_GOVERNED_OUTPUT_BINDING"
+    assert problem in result["detail"]
+    assert not result["alignment_candidates"]

@@ -327,7 +327,7 @@ class TestCounts:
         import csv as _csv
         gbk = _ref_gbk(tmp_path)
         rows = [dict(_core_row("q1"), name="abcA", best_locus="a_1", best_identity_pct="70"),
-                dict(_core_row("q1"), name="abcB", best_locus="a_1", best_identity_pct="40"),
+                dict(_core_row("q1"), name="abcB", best_locus="a_1", best_identity_pct="60"),   # within 15 points of abcA (ruling 696)
                 dict(_core_row("q2"), name="abcC", best_locus="a_2", best_identity_pct="60")] + \
                [{"status": "MISSING_NOT_FOUND", "name": n} for n in ("abcD", "abcE", "abcF")]
         res = T.write_gene_table(tmp_path, rows, [], "S / ctgA / region001 / BGC001", "S", gbk, {}, "test")
@@ -417,7 +417,7 @@ class TestCaptionsAgreeWithRows:
                     "best_identity_pct": ident, "reciprocal_best": recip, "partner_verdict": verdict,
                     "best_contig": contig, "best_len_aa": "300", "best_region_identity": ""}
         rows = [row(1, "abcA", "PRESENT_IN_CORE", "q1", "a_1", "70", "True", contig="ctgA"),
-                row(2, "abcB", "PRESENT_IN_CORE", "q1", "a_1", "40", "False", contig="ctgA"),    # shared protein
+                row(2, "abcB", "PRESENT_IN_CORE", "q1", "a_1", "60", "False", contig="ctgA"),    # shared protein
                 row(3, "abcC", "PRESENT_IN_CORE", "q2", "a_2", "60", "True", contig="ctgA"),
                 row(4, "abcD", "MISSING_FOUND_CLEAR", "q3", "c_1", "55", "True", "PARALOG_FAMILY", "ctgC"),  # set aside
                 row(5, "abcE", "SOMETHING_NEW"),                                                     # unknown status

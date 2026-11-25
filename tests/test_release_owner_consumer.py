@@ -166,7 +166,8 @@ def test_both_partition_admissions_keep_original_workflow_pwd(admitted):
 
 @pytest.mark.parametrize('field,value,message',[
     ('owner_authorized',False,'authorization'),('workflow_sha256','0'*64,'SHA-256'),
-    ('consumer_sha256','0'*64,'SHA-256'),('timeout',0,'positive')])
+    ('consumer_sha256','0'*64,'SHA-256'),('timeout',0,'positive'),
+    ('timeout',float('inf'),'finite'),('timeout',float('nan'),'finite')])
 def test_preflight_refusals_never_create_evidence_or_invoke_owner(admitted,field,value,message):
     f=admitted;f.args[field]=value
     with pytest.raises(ValueError,match=message):f.module.consume(**f.args)

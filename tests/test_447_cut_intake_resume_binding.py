@@ -70,9 +70,9 @@ def batch(tmp_path, monkeypatch):
     monkeypatch.setattr(m, 'rescue_summary', lambda *a: {key: 0 for key in
         ['rescue_leads', 'rescue_HIGH', 'rescue_MODERATE', 'IDC_split_HIGH']})
     monkeypatch.setattr(m, 'cores_present', lambda *a: '')
-    def run(resume=False, extra=(), new_out=None):
+    def run(resume=False, extra=(), new_out=None, inputs=None):
         target = new_out or out
-        argv = ['intake_harness.py', '--inputs', str(source), '--outdir', str(target),
+        argv = ['intake_harness.py', '--inputs', *map(str, inputs or [source]), '--outdir', str(target),
                 '--registry', str(target / 'registry.csv'), '--metrics', str(target / 'metrics.csv')]
         if resume:
             argv.append('--resume')
@@ -329,3 +329,51 @@ def test_inventory_normal_traversal_retains_all_files(tmp_path, monkeypatch, kin
         (nested / 'resource.json').write_text('changed synthetic resource')
         assert m._engine_binding()['code_sha256'] != before
     assert callbacks and all(callback is m._walk_error for callback in callbacks)
+
+@pytest.mark.parametrize("has_zip_named_directory", [False, True])
+def test_no_zip_files_refuses_without_creating_output(
+    tmp_path, monkeypatch, capsys, has_zip_named_directory,
+):
+    source = tmp_path / "empty"
+    source.mkdir()
+    if has_zip_named_directory:
+        (source / "nested.zip").mkdir()
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", [
+        "intake_harness.py", "--inputs", str(source), "--outdir", str(out),
+        "--registry", str(out / "registry.csv"), "--metrics", str(out / "metrics.csv"),
+    ])
+
+    with pytest.raises(SystemExit) as refusal:
+        load().main()
+
+    assert refusal.value.code == 2
+    assert "NO_BATCH_ZIPS" in capsys.readouterr().err
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("alias_first", [False, True])
+def test_repeated_paths_run_once_and_keep_one_resumable_receipt(tmp_path, monkeypatch, alias_first):
+    m, source, out, engine, calls, run = batch(tmp_path, monkeypatch)
+    alias = tmp_path / 'alternative_name.zip'
+    alias.symlink_to(source)
+    first = alias if alias_first else source
+    inputs = [first, source.parent, alias, source]
+    assert run(inputs=inputs) == 0
+    assert len(calls) == 1 and statuses(out) == ['OK']
+    name = calls[0][calls[0].index('--strain') + 1]
+    assert name == m.clean_name(str(first))
+    assert Path(m._completion_path(out, name)).is_file()
+    assert run(resume=True, inputs=inputs) == 0
+    assert len(calls) == 1 and statuses(out) == ['OK']
+
+
+def test_distinct_archive_paths_with_equal_bytes_remain_distinct(tmp_path, monkeypatch):
+    m, source, out, engine, calls, run = batch(tmp_path, monkeypatch)
+    other = tmp_path / "second_input.zip"
+    shutil.copyfile(source, other)
+
+    assert run(inputs=[source, other]) == 0
+    names = [cmd[cmd.index("--strain") + 1] for cmd in calls]
+    assert names == [m.clean_name(str(source)), m.clean_name(str(other))]
+    assert all(Path(m._completion_path(out, name)).is_file() for name in names)

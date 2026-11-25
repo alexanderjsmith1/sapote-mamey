@@ -55,6 +55,12 @@ def load_runner(tmp_path, monkeypatch, downloads, fetch_error=None):
     monkeypatch.setattr(module, "time", Clock())
     monkeypatch.setattr(module, "paced_sleep", lambda value: 0.0)
     monkeypatch.setattr(module, "status", lambda rid: "READY")
+    # Status-check spacing counts live runners once a minute; this offline fixture has none to count.
+    if hasattr(module, "status_gap"):
+        monkeypatch.setattr(module, "status_gap", lambda: 0.0)
+    # The first status check waits for NCBI's RTOE (its own test covers that); this fixture times the hold, not RTOE.
+    if hasattr(module, "first_check_after"):
+        monkeypatch.setattr(module, "first_check_after", lambda rtoe: 0.0)
 
     def fetch(rid):
         downloads.append(rid)

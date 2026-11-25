@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGE_R = ROOT / "tools" / "protein_pcoa_page.R"
 HALO_XLIM = [-154.398, 133.991]   # TriMap HALO data range +/- PAGE_EXPAND (0.22, 0.22)
 HALO_YLIM = [-80.004, 83.898]     # data range +/- PAGE_EXPAND (0.18, 0.22): the lower limit lands on the default break -80
-LEGEND = {"ref": "reference genomes (cluster centroids)", "mibig": "MIBiG characterized clusters",
+LEGEND = {"ref": "Reference genomes (cluster centroids)", "mibig": "MIBiG characterized clusters",
           "iso_low": "AS-40 protein, best reference/MIBiG match < 70% identity",
           "iso_mid": "AS-40 protein, best reference/MIBiG match 70-85% identity",
           "iso_high": "AS-40 protein, best reference/MIBiG match >= 85% identity"}

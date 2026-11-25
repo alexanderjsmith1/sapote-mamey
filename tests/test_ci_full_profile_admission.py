@@ -96,3 +96,8 @@ def test_incomplete_test_dependency_admission_refuses(mutation):
     else: install['if'] = 'false'
     with pytest.raises(AssertionError):
         dependency_contract(project, data)
+
+
+def test_configured_profile_disables_bytecode_writes_in_descendants():
+    step = full_profile_contract(workflow())
+    assert step["env"]["PYTHONDONTWRITEBYTECODE"] == "1"

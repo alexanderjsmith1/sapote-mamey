@@ -2,12 +2,38 @@
 # Install the R packages the bundle's figure renderers need. Online: CRAN + Bioconductor.
 # Offline: --from <dir> installs every package archive (.tar.gz or .zip source) found in a directory
 # the operator supplies. No third-party package source is shipped in this bundle.
-# Usage: Rscript install_r_figure_packages.R [--check] [--from <dir>]
+# Usage: Rscript install_r_figure_packages.R [--check] [--from DIR] [--require GROUPS]
 args <- commandArgs(trailingOnly = TRUE)
-from_i <- match("--from", args)
-from_dir <- if (!is.na(from_i) && from_i < length(args)) args[from_i + 1] else NA
-if (!is.na(from_i) && (is.na(from_dir) || startsWith(from_dir, "--")))
-  stop("--from needs a directory of package archives; refusing to fall back to an online install")
+if (identical(args, "--help")) {
+  cat("Usage: Rscript bundle_support/install_r_figure_packages.R [--check] [--from DIR] [--require GROUPS]\n",
+      "  --check inventories installed namespaces without installing.\n",
+      "  --from DIR selects local package archives for offline installation.\n",
+      "  --require GROUPS adds comma-separated trees, bioassay or extras to required core, or use all.\n",
+      sep = "")
+  quit(status = 0)
+}
+
+check_only <- FALSE
+from_dir <- NA_character_
+require_arg <- NULL
+seen <- character()
+while (length(args)) {
+  option <- args[[1L]]
+  if (!(option %in% c("--check", "--from", "--require")))
+    stop("unknown option: ", option, "; use --help")
+  if (option %in% seen) stop("duplicate option: ", option)
+  seen <- c(seen, option)
+  args <- args[-1L]
+  if (option == "--check") {
+    check_only <- TRUE
+    next
+  }
+  if (!length(args) || !nzchar(trimws(args[[1L]])) || startsWith(args[[1L]], "--"))
+    stop(option, if (option == "--from") " needs a directory of package archives" else " needs a group list")
+  if (option == "--from") from_dir <- args[[1L]]
+  else require_arg <- args[[1L]]
+  args <- args[-1L]
+}
 offline <- !is.na(from_dir)
 # .452: every package the shipped R scripts load, including R code embedded in Python tools
 # (tests/test_452_ci_installs_r.py keeps this list complete).
@@ -26,13 +52,13 @@ groups <- list(
   trees    = c("ape","ggtree","treeio","aplot","phangorn"),
   bioassay = c("tidyr","png"),
   extras   = c("ragg","ggchicklet","readxl"))
-req_i <- match("--require", args)
-required <- if (!is.na(req_i) && req_i < length(args)) strsplit(args[req_i + 1], ",", fixed = TRUE)[[1]] else character()
+required <- if (is.null(require_arg)) character() else trimws(strsplit(require_arg, ",", fixed = TRUE)[[1L]])
+if (any(!nzchar(required)) || (!is.null(require_arg) && endsWith(trimws(require_arg), ",")))
+  stop("--require needs a comma-separated list without empty groups")
+unknown <- setdiff(required, c(names(groups), "all"))
+if (length(unknown)) stop("--require: unknown group(s): ", paste(unknown, collapse = ", "), "; groups are ", paste(names(groups), collapse = ", "))
 if ("all" %in% required) required <- names(groups)
 required <- unique(c("core", required))
-unknown <- setdiff(required, names(groups))
-if (length(unknown)) stop("--require: unknown group(s): ", paste(unknown, collapse = ", "), "; groups are ", paste(names(groups), collapse = ", "))
-check_only <- "--check" %in% commandArgs(trailingOnly = TRUE)
 if (!check_only && !offline) {
   miss <- cran[!vapply(cran, have, TRUE)]
   if (length(miss)) install.packages(miss, repos = "https://cloud.r-project.org")

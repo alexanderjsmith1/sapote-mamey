@@ -1,12 +1,12 @@
 """Static hook payloads only: never run a command under review."""
-import json,os,subprocess
+import json,os,subprocess,sys
 from pathlib import Path
 import pytest
 ROOT=Path(os.environ.get('SAPOTE_DEEP_TARGET',str(Path(__file__).resolve().parents[1])))
 OUT='/opt/sapote_deep_outside'
 
 def denied(command, project, cwd=None):
- p=subprocess.run(['python3',str(ROOT/'hooks/block_out_of_bounds_writes.py')],
+ p=subprocess.run([sys.executable,str(ROOT/'hooks/block_out_of_bounds_writes.py')],
   input=json.dumps({'tool_name':'Bash','cwd':cwd or str(project),'tool_input':{'command':command}}),
   text=True,capture_output=True,env={**os.environ,'SAPOTE_WORKSPACE_ROOT':str(project),'CLAUDE_PROJECT_DIR':str(project)})
  assert p.returncode==0,p.stderr

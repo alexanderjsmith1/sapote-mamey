@@ -1,6 +1,6 @@
 # Sapote-Mamey release tiers
 
-**Bundle v9.7.465 · build 20261110v97465a · engine Mamey 1.9.181**
+**Bundle v9.7.466 · build 20261124v97466a · engine Mamey 1.9.182**
 
 > **HISTORICAL SNAPSHOT — measured 2026-07-12 for v9.7.319; reviewed 2026-09-03.**
 > The five-cut layout, 1,353-file count, sizes, and checksums below describe that historical cut.

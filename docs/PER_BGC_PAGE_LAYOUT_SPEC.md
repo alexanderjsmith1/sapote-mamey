@@ -19,7 +19,7 @@ A full48 or current50 card can run past two pages. Never cut sections, and never
 
 ## What the report compiler does
 
-`compile_report` collects the figure images it finds into report section 6. It puts into section 9 the card file for each alias the package's card register marks `COMPLETE`. Each card is preceded by an `AUTHORED_CARD_LINK_UNVERIFIED` hold. A register `COMPLETE` entry with no card file prints a "card file missing" notice instead. Register status is a selection signal only: it does not show that the card is bound to the current locus identity or that it passed `verify-modeb`. It tries to include locus maps for the top five clusters.
+`compile_report` collects the figure images it finds into report section 6. It puts into section 9 the card file for each alias the package's card register marks `COMPLETE`. Each card is preceded by an `AUTHORED_CARD_LINK_UNVERIFIED` hold. A register `COMPLETE` entry with no card file prints a "card file missing" notice instead. Register status is a selection signal only: it does not show that the card is bound to the current locus identity or that it passed `verify-modeb`. It tries to include locus maps for the top five clusters. The compiled triage board keeps every original row. If a native triage alias repeats, those rows are held and omitted from the key-findings counts and rankings. Their decision-matrix rows carry a hold, and the compiler skips new figures until the aliases are resolved.
 
 It does not place each map beside its card, and it does not check that each image belongs to a completed card. A PNG and an SVG of the same figure can both appear. The card register is separate from `verify-modeb`.
 

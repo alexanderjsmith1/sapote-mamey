@@ -37,12 +37,16 @@ def scanner(tmp,monkeypatch,mode='good'):
     mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
     source=tmp/'synthetic.hmm';source.write_text('synthetic source only')
     selectors=tmp/'selectors.txt';selectors.write_text('PF00001.2\nPF00002.3\n')
-    monkeypatch.setattr(mod.shutil,'which',lambda p:'/fake/'+p)
+    for name in ('hmmfetch', 'hmmpress'):
+        (tmp / name).write_text(f'synthetic executable identity for {name}')
+    monkeypatch.setattr(mod.shutil,'which',lambda p:str(tmp / p))
     def run(cmd,**kwargs):
-        if cmd[0]=='hmmfetch':
+        assert cmd[0] in {str(tmp / 'hmmfetch'), str(tmp / 'hmmpress')}
+        if cmd[0] == str(tmp / 'hmmfetch'):
             acc='PF99999.1' if mode=='wrong' else cmd[-1]
             return SimpleNamespace(stdout=f'HMMER3/f\nNAME SYNTHETIC\nACC {acc}\n//\n'.encode())
         if mode=='mutate': source.write_text('changed during fetch')
+        if mode=='mutate_tool': (tmp / 'hmmfetch').write_text('changed executable identity')
         for suffix in ('.h3f','.h3i','.h3m','.h3p'):
             if mode=='missing' and suffix=='.h3p':continue
             Path(cmd[-1]+suffix).write_bytes(b'fake-index')
@@ -56,13 +60,18 @@ def test_scanner_build_publishes_bound_subset_and_all_indices(tmp_path,monkeypat
     receipt=mod.build(src,out,selectors)
     assert receipt['status']=='COMPLETE_NEW_SOURCE_BUILD'
     assert len(receipt['outputs'])==5
+    assert receipt['executables'] == {
+        name: {'path': str((tmp_path / name).resolve()),
+               'sha256': hashlib.sha256((tmp_path / name).read_bytes()).hexdigest()}
+        for name in ('hmmfetch', 'hmmpress')
+    }
     for item in receipt['outputs']:
         assert hashlib.sha256(Path(item['path']).read_bytes()).hexdigest()==item['sha256']
     assert json.loads(Path(str(out)+'.build_receipt.json').read_text())==receipt
     with pytest.raises(ValueError,match='existing output'):mod.build(src,out,selectors)
 
 
-@pytest.mark.parametrize('mode,match',[('wrong','one pinned model'),('missing','four index'),('mutate','changed during build')])
+@pytest.mark.parametrize('mode,match',[('wrong','one pinned model'),('missing','four index'),('mutate','changed during build'),('mutate_tool','HMMER executable changed')])
 def test_scanner_failed_build_leaves_no_published_output(tmp_path,monkeypatch,mode,match):
     mod,src,selectors,out=scanner(tmp_path,monkeypatch,mode)
     with pytest.raises(ValueError,match=match):mod.build(src,out,selectors)

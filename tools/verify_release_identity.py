@@ -172,8 +172,8 @@ def check_tier_zip(path: Path, truth: dict[str, str]) -> list[str]:
                 txt = _zip_read(zf, rel)
                 if txt is not None:
                     errs.extend(_probe_text(rel, txt, truth, f"tier:{path.name}"))
-    except zipfile.BadZipFile as exc:
-        errs.append(f"tier:{path.name}: BadZipFile: {exc}")
+    except (OSError, zipfile.BadZipFile) as exc:
+        errs.append(f"tier:{path.name}: {type(exc).__name__}: {exc}")
     return errs
 
 
@@ -244,7 +244,8 @@ def _emit_shared_1(payload) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=str(_BUNDLE_ROOT))  # v9.7.409: sane default, not CWD
-    ap.add_argument("--tiers-dir", default=None)
+    ap.add_argument("--tiers-dir", default=None,
+                    help="directory containing at least one tier ZIP for version-anchor checks")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--strict-membership", action="store_true",
                     help="treat TIER_MANIFEST membership drift as a FAILURE rather than an "
@@ -271,10 +272,18 @@ def main(argv: list[str] | None = None) -> int:
     if ns.strict_membership:
         errors.extend(membership)
     tier_count = 0
-    if ns.tiers_dir:
-        for zp in sorted(Path(ns.tiers_dir).glob("*.zip")):
-            tier_count += 1
-            errors.extend(check_tier_zip(zp, truth))
+    if ns.tiers_dir is not None:
+        tiers_dir = Path(ns.tiers_dir)
+        try:
+            candidates = sorted(path for path in tiers_dir.iterdir() if path.suffix == ".zip" and path.is_file())
+        except OSError as exc:
+            errors.append(f"tier inventory unavailable: {tiers_dir}: {type(exc).__name__}: {exc}")
+        else:
+            if not candidates:
+                errors.append(f"tier inventory contains no ZIP files: {tiers_dir}")
+            for path in candidates:
+                tier_count += 1
+                errors.extend(check_tier_zip(path, truth))
     payload = {"status": "PASS" if not errors else "FAIL", "truth": truth,
                "tier_zips_checked": tier_count, "errors": errors,
                "membership_advisories": [] if ns.strict_membership else membership}

@@ -15,11 +15,14 @@ Usage:
 """
 from __future__ import annotations
 
-import argparse, json, os, pathlib, shutil, subprocess, sys
+import argparse, json, os, pathlib, shutil, subprocess, sys, tempfile, zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURE = "rggmci_public_VWPH00000000.1_subset.zip"
 EXAMPLE = "VWPH00000000.1_subset.antismash.zip"
+# The repository example leaves out one region of the bundle fixture to keep the repository small. That region
+# (a 610 KB GenBank file) is in no scored pair; the example keeps the scored pair and two related loci.
+EXAMPLE_DROP_CONTIGS = ("VWPH01000010.1",)
 FIELDS = ("bgc_id", "contig", "region_number", "contig_length", "products", "edge_status")
 
 ENGINE_PROBE = """
@@ -30,6 +33,22 @@ b = parsers.parse_bgcs_from_zip(z, json_mode="off")
 print(json.dumps({"records": [[getattr(x, f) for f in %r] for x in b], "result": rggmci.run_rggmci(z, b)},
                  sort_keys=True, default=str))
 """ % (FIELDS,)
+
+def write_example(fixture: pathlib.Path, dst: pathlib.Path) -> None:
+    """Copy the fixture without the regions of EXAMPLE_DROP_CONTIGS, keeping member order and metadata."""
+    def dropped(name: str) -> bool:
+        base = name.rsplit("/", 1)[-1]
+        return any(base.startswith(c + ".region") or base.startswith(c + "_c") for c in EXAMPLE_DROP_CONTIGS)
+    with zipfile.ZipFile(fixture) as src, zipfile.ZipFile(dst, "x") as out:
+        kept = 0
+        for info in src.infolist():
+            if dropped(info.filename):
+                continue
+            out.writestr(info, src.read(info), compress_type=info.compress_type, compresslevel=9)
+            kept += 1
+        if kept == len(src.infolist()):
+            raise SystemExit(f"EXAMPLE_DROP_FAILED: no member of {fixture.name} matched {EXAMPLE_DROP_CONTIGS}")
+
 
 def example_count_sentence(result: dict) -> str:
     """The example README's count sentence, with the plural that matches the count."""
@@ -65,33 +84,93 @@ def test_example_matches_engine():
 '''
 
 
+def checkout_is_clean(out: pathlib.Path) -> bool:
+    env = {key: value for key, value in os.environ.items()
+           if key not in {"GIT_INDEX_FILE", "GIT_COMMON_DIR"}}
+    try:
+        status = subprocess.run(
+            ["git", "-C", str(out), "--no-optional-locks", "--git-dir=.git", "--work-tree=.",
+             "status", "--porcelain=v1", "--untracked-files=all", "--ignored",
+             "--ignore-submodules=none"],
+            env=env, capture_output=True, text=True,
+        )
+    except OSError as exc:
+        print(f"cannot check checkout status: {exc}", file=sys.stderr)
+        return False
+    if status.returncode or status.stdout:
+        print(f"refusing to replace checkout {out}: Git status is unavailable or the checkout "
+              "contains changed, untracked or ignored files.", file=sys.stderr)
+        print(status.stderr or status.stdout, file=sys.stderr, end="")
+        return False
+    return True
+
+
+def publish_checkout(out: pathlib.Path, stage: pathlib.Path, backup: pathlib.Path) -> int:
+    moves = []
+    try:
+        sources = ((out, backup), (stage, out))
+        for source, target in sources:
+            for child in list(source.iterdir()):
+                if child.name == ".git":
+                    continue
+                dest = target / child.name
+                if dest.exists() or dest.is_symlink():
+                    raise FileExistsError(dest)
+                child.rename(dest)
+                moves.append((child, dest))
+    except OSError as exc:
+        print(f"checkout replacement failed: {exc}", file=sys.stderr)
+        for original, moved in reversed(moves):
+            try:
+                if original.exists() or original.is_symlink():
+                    raise FileExistsError(original)
+                moved.rename(original)
+            except OSError as rollback_error:
+                print(f"could not restore {original}: {rollback_error}", file=sys.stderr)
+        print(f"Inspect checkout {out}, staging {stage} and backup {backup} before retrying.",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--bundle", required=True, type=pathlib.Path)
     ap.add_argument("--out", required=True, type=pathlib.Path)
     ap.add_argument("--python", default=sys.executable, help="interpreter with the bundle's dependencies (for the engine run)")
     a = ap.parse_args(argv)
+    if a.out.is_symlink():
+        print(f"refusing to write through a symlink: {a.out}", file=sys.stderr)
+        return 2
     if a.out.exists() and any(a.out.iterdir()):
-        if not (a.out / ".git").is_dir():
-            print(f"refusing to write into a non-empty directory that is not a git repository: {a.out}", file=sys.stderr)
+        git_dir = a.out / ".git"
+        if git_dir.is_symlink() or not git_dir.is_dir():
+            print(f"refusing to write into a non-empty directory without its own .git directory: {a.out}",
+                  file=sys.stderr)
             return 2
-        # Sync mode: regenerate into a temporary sibling, then replace everything except .git, so the repository's
-        # history shows exactly what the regeneration changed.
-        tmp = a.out.parent / (a.out.name + ".regen_tmp")
-        if tmp.exists():
-            print(f"refusing: {tmp} exists (an earlier regeneration was interrupted); inspect and remove it", file=sys.stderr)
+        if not checkout_is_clean(a.out):
             return 2
-        rc = main([*(argv if argv is not None else sys.argv[1:]), "--out", str(tmp)])
+        stage = a.out.parent / (a.out.name + ".regen_tmp")
+        try:
+            stage.mkdir()
+        except FileExistsError:
+            print(f"refusing: {stage} exists. Inspect the earlier regeneration before retrying.",
+                  file=sys.stderr)
+            return 2
+        rc = main([*(argv if argv is not None else sys.argv[1:]), "--out", str(stage)])
         if rc:
-            shutil.rmtree(tmp, ignore_errors=True)
+            shutil.rmtree(stage)
             return rc
-        for child in list(a.out.iterdir()):
-            if child.name != ".git":
-                shutil.rmtree(child) if child.is_dir() else child.unlink()
-        for child in list(tmp.iterdir()):
-            shutil.move(str(child), str(a.out / child.name))
-        tmp.rmdir()
-        print(f"synced into git repository {a.out} (only .git kept; review with git status / git diff)")
+        if not checkout_is_clean(a.out):
+            shutil.rmtree(stage)
+            return 2
+        backup = pathlib.Path(tempfile.mkdtemp(prefix=f"{a.out.name}.regen_previous.", dir=a.out.parent))
+        rc = publish_checkout(a.out, stage, backup)
+        if rc:
+            return rc
+        stage.rmdir()
+        print(f"synced into git repository {a.out}; previous worktree retained at {backup}. "
+              "Review with git status / git diff.")
         return 0
     build = HERE / "build_rggmci_package.py"
     r = subprocess.run([sys.executable, str(build), "--bundle", str(a.bundle), "--out", str(a.out)], text=True)
@@ -112,7 +191,7 @@ def main(argv=None) -> int:
         fixture = HERE / "bundle_integration" / FIXTURE
     ex = a.out / "examples"
     ex.mkdir(exist_ok=True)
-    shutil.copy2(fixture, ex / EXAMPLE)
+    write_example(fixture, ex / EXAMPLE)
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONSTARTUP")}
     env["PYTHONPATH"] = str(a.bundle)
     env["PYTHONHASHSEED"] = "0"
@@ -126,8 +205,8 @@ def main(argv=None) -> int:
     expected = EXAMPLE.replace(".antismash.zip", "_expected_engine.json")
     (ex / expected).write_text(json.dumps(engine, indent=1, sort_keys=True) + "\n")
     (ex / "README.md").write_text(
-        f"# Example\n\n`{EXAMPLE}` holds five regions, with their ClusterBlast files, cut from the public antiSMASH result "
-        f"for NCBI WGS VWPH00000000.1 (*Saccharopolyspora*). It gives {example_count_sentence(engine['result'])}\n\n"
+        f"# Example\n\n`{EXAMPLE}` holds {len(engine['records'])} regions, with their ClusterBlast files, cut from the public "
+        f"antiSMASH result for NCBI WGS VWPH00000000.1 (*Saccharopolyspora*). It gives {example_count_sentence(engine['result'])}\n\n"
         f"```bash\nrggmci examples/{EXAMPLE} --out result.json --pairs pairs.tsv\n```\n\n"
         f"`{expected}` is the Sapote-Mamey engine's own result on this file; `tests/test_example_matches_engine.py` "
         "checks that the package reproduces it exactly.\n")

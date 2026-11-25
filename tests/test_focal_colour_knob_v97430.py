@@ -42,7 +42,7 @@ def test_focal_face_knob_still_present():
 
 
 @pytest.mark.skipif(R_EXECUTABLE is None, reason="R not installed in this environment")
-def test_render_actually_resolves_the_real_source_line_correctly():
+def test_render_actually_resolves_the_real_source_line_correctly(tmp_path):
     """End-to-end against the ACTUAL shipped line (not a hand-copied duplicate): extract the
     `focal_colour <- Sys.getenv(...)` assignment straight out of the renderer file's text and
     execute exactly that line in R, then confirm the resolved value with the env var unset
@@ -54,18 +54,19 @@ def test_render_actually_resolves_the_real_source_line_correctly():
     m = re.search(r'focal_colour\s*<-\s*Sys\.getenv\("GG_FOCAL_COLOUR",\s*"#000000"\)', src)
     assert m, "no focal_colour <- Sys.getenv(...) assignment found in the shipped renderer source"
     r_line = m.group(0)
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": "."}
 
     r1 = subprocess.run(
         [R_EXECUTABLE, "-e", f'{r_line}; cat(focal_colour)'],
-        capture_output=True, text=True, env={"PATH": "/usr/local/bin:/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True, text=True, cwd=tmp_path, env=env,
     )
     assert r1.returncode == 0, r1.stderr
     assert r1.stdout.strip() == "#000000"
 
     r2 = subprocess.run(
         [R_EXECUTABLE, "-e", f'{r_line}; cat(focal_colour)'],
-        capture_output=True, text=True,
-        env={"PATH": "/usr/local/bin:/usr/bin:/bin", "GG_FOCAL_COLOUR": "#bb0000", "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True, text=True, cwd=tmp_path,
+        env={**env, "GG_FOCAL_COLOUR": "#bb0000"},
     )
     assert r2.returncode == 0, r2.stderr
     assert r2.stdout.strip() == "#bb0000"

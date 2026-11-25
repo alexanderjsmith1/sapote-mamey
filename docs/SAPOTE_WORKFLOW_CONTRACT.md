@@ -52,17 +52,16 @@ passed its check. `BLOCKED` means the step before it has not passed, so the step
 
 A strict failure lists every incomplete mandatory step, including steps that are only `BLOCKED`.
 A package that stops at W2 lists W3 to W10, and W10 shows up because W9 is blocked. Fix the first
-non-passing step in the ledger and run it again; the later steps usually clear after it. W9 reads
-only the package `manifest.json` and stays `PENDING` while it contains `JUDGMENT_PENDING`.
-`tools/sapote_judgment_receipt.py` writes a separate receipt file and does not edit the manifest, so a
-receipt alone does not clear W9. The two records can disagree; keep both, and treat W9 as open until
-the manifest itself is reconciled by the owner's sealed route. Do not call a strain release-ready
-from the exit code alone.
+non-passing step in the ledger and run it again. W9 checks the package's
+`gate_validation.json` for an explicit `gold_completeness` value of `PASS` or `COMPLETE`.
+Older packages without that file can carry the same field in `manifest.json`.
+Missing, unreadable or pending package evidence keeps W9 pending. Resolve it through
+the package validation route. A separately written judgment receipt has its own scope.
 
-W8’s invoked `tools/check_deliverable_suite.py` reads numbered Markdown contract rows and gold
-Section H text from the suite manifest the driver found. It does not check that each COMPLETE
-artifact path exists. When that matters, run the checker separately with `--artifact-root` set to
-the folder the paths are relative to, and retain its own receipt.
+W8 checks `DELIVERABLE_MANIFEST_<strain>.md` for the selected package strain. It looks
+in the supplied deliverables folder first and the package second. The check reads the
+13 contract rows and gold Section H text. To verify that named files exist, run the
+checker separately with `--artifact-root` set to the directory used by those paths.
 
 W4 under strict mode verifies disk candidates it discovers, not the complete expected locus roster.
 Register COMPLETE and a verifier exit zero have different scopes. Missing expected loci and a

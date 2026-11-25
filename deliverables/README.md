@@ -37,10 +37,13 @@ then only a regular file is replaced, and never the input. Open the file and loo
 scripts do not check the science, privacy or layout.
 
 The PDF script uses ReportLab first. If that fails, it tries Pandoc with XeLaTeX. If
-a fallback tool is missing it prints `PDF_TOOLCHAIN_UNAVAILABLE` and exits `2`. The
-fallback, when it succeeds, also writes three files beside the PDF: `<name>.render_preflight.json`,
-`<name>.wide_tables_appendix.md` and `<name>.resource_bindings.json`. Read the
-preflight file and the appendix when the fallback ran. A later fallback failure can leave sidecars; preserve and inspect partial outputs before retrying. Fresh-name preflight does not make conversion one transaction.
+a fallback tool is missing it prints `PDF_TOOLCHAIN_UNAVAILABLE` and exits `2`. Both
+successful routes write `<name>.resource_bindings.json` beside the PDF. After transfer,
+use `output_pdf_locator` to find the sibling PDF, then compare its `shasum -a 256` result
+with `output_pdf_sha256` from the sender's receipt. The ReportLab receipt covers the PDF
+bytes. Fallback receipts also record verified SVG conversion intermediates when present.
+Read the fallback's `<name>.render_preflight.json` and `<name>.wide_tables_appendix.md`
+when they are produced. A killed publication can leave a partial set.
 
 The PDF must be a new path. Before either route runs, the script checks the PDF and
 all three sidecar names. If any of them already exists, or one of them is the input,

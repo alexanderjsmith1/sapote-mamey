@@ -16,6 +16,13 @@ ROOT = Path(__file__).resolve().parents[1]
 SMOKE = ROOT / "examples" / "test_data" / "smoke_antismash_small.zip"
 
 
+@pytest.fixture(autouse=True)
+def _default_bundle_write_environment(monkeypatch):
+    key = "MAMEY_ALLOW_BUNDLE_WRITES"
+    monkeypatch.setenv(key, "")
+    monkeypatch.delenv(key)
+
+
 def _run(args, timeout=600, env=None):
     e = dict(os.environ); e.update(env or {})
     return subprocess.run([sys.executable, str(ROOT / "mamey_run.py")] + args, cwd=str(ROOT), capture_output=True, text=True, timeout=timeout, env=e)

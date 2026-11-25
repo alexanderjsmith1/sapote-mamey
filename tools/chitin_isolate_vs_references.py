@@ -184,6 +184,19 @@ def _report(info):
     print(json.dumps({k: info[k] for k in ("figures", "references_per_genus")}))
 
 
+
+def clear_median(ax, counts):
+    """A count is drawn to the right of its point. When the reference median line (lw 1.1 pt) would cross the drawn text,
+    start the count just past the line instead, at the same offset as from the point (12 Nov: Moss Fig. S17, Attine
+    Fig. S15). Other counts do not move."""
+    rend = ax.figure.canvas.get_renderer()
+    half = 1.1 / 72 * ax.figure.dpi / 2 + 1                       # half the line width plus one pixel, in pixels
+    for t, md, off in counts:
+        bb = t.get_window_extent(rend)
+        mx = ax.transData.transform((md, 0))[0]
+        if bb.x0 - half < mx < bb.x1 + half:
+            t.set_x(md + off)
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--genomes", type=Path, help="required unless --references-only (then optional: a genus column sets row order)")
@@ -274,13 +287,16 @@ def main(argv=None):
             ax.add_patch(Rectangle((lo - 0.25, y0 - 0.42), hi - lo + 0.5, y1 - y0 + 0.84, fc=BAND, ec="none", zorder=1))
             ax.add_patch(Rectangle((q1 - 0.25, y0 - 0.42), q3 - q1 + 0.5, y1 - y0 + 0.84, fc=IQR, ec="none", zorder=2))
             ax.plot([md, md], [y0 - 0.42, y1 + 0.42], color=MED, lw=1.1, zorder=3)
+        counts = []   # (text, reference median, offset): checked against the median line once the limits are set
         for g in genomes:
             s, gn = g["strain"], g["genus"]
             v, rv = value(census[s], f), refv[(gn, f)]
             above = v > max(rv)
             ax.scatter([v], [pos[s]], s=26, color=col[gn], edgecolor="black", linewidth=0.5, zorder=5)
-            ax.text(v + 0.06 * (xmax + 1) + 0.25, pos[s], f"{v}", va="center", ha="left", fontsize=MIN_PT,
-                    fontweight="bold" if above else "normal", color="black" if above else "#444444", zorder=6)
+            off = 0.06 * (xmax + 1) + 0.25
+            t = ax.text(v + off, pos[s], f"{v}", va="center", ha="left", fontsize=MIN_PT,
+                        fontweight="bold" if above else "normal", color="black" if above else "#444444", zorder=6)
+            counts.append((t, statistics.median(rv), off))
             table.append(dict(isolate=s, genus=gn, family=f, count=v, n_references=len(rv), ref_min=min(rv),
                               ref_median=statistics.median(rv), ref_max=max(rv),
                               share_of_refs_below=round(sum(x < v for x in rv) / len(rv), 2),
@@ -291,6 +307,7 @@ def main(argv=None):
                 ax.axhline(ys - 0.15, color="#9A9A9A", lw=0.5, zorder=0)
         ax.set_xlim(-0.8, xmax + 0.26 * (xmax + 1) + 0.8)
         ax.set_ylim(H - 0.3, -0.8)
+        clear_median(ax, counts)
         ax.set_yticks([])
         ax.xaxis.set_major_locator(MaxNLocator(integer=True, nbins=3))
         ax.tick_params(axis="x", labelsize=MIN_PT, length=2)

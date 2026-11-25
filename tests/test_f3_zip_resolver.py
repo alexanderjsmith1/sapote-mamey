@@ -8,13 +8,11 @@ route to the domain-level producer's separately receipted LIMITED mode.
 import json
 import hashlib
 import tempfile
+import zipfile
 from pathlib import Path
 
 from mamey.render_all_figures import _resolve_source_zip
 
-_ZIP = (_UPLOADS + "/AS-421_loose.zip")
-import os
-_HAVE = os.path.exists(_ZIP)
 
 
 def test_no_input_zip_returns_none():
@@ -28,17 +26,30 @@ def test_missing_manifest_returns_none():
 
 
 import pytest
-@pytest.mark.skipif(not _HAVE, reason="AS-421 zip absent")
-def test_manifest_input_zip_resolves():
-    d = Path(tempfile.mkdtemp())
-    digest = hashlib.sha256(Path(_ZIP).read_bytes()).hexdigest()
-    (d / "manifest.json").write_text(json.dumps({"input_zip": _ZIP, "input_zip_sha256": digest}))
-    assert _resolve_source_zip(d) == _ZIP
 
 
-@pytest.mark.skipif(not _HAVE, reason="AS-421 zip absent")
-def test_explicit_override():
-    d = Path(tempfile.mkdtemp())
-    digest = hashlib.sha256(Path(_ZIP).read_bytes()).hexdigest()
-    (d / "manifest.json").write_text(json.dumps({"input_zip": _ZIP, "input_zip_sha256": digest}))
-    assert _resolve_source_zip(d, _ZIP) == _ZIP
+@pytest.fixture
+def bound_source(tmp_path):
+    """Routing needs content-bound archive bytes, with no biological dataset."""
+    source = tmp_path / "source.zip"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("fixture.txt", "synthetic resolver fixture\n")
+    package = tmp_path / "package"
+    package.mkdir()
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    (package / "manifest.json").write_text(json.dumps({
+        "input_zip": str(source), "input_zip_sha256": digest,
+    }))
+    return package, source
+
+
+def test_manifest_input_zip_resolves(bound_source):
+    package, source = bound_source
+    assert _resolve_source_zip(package) == str(source)
+
+
+def test_explicit_override(bound_source):
+    package, source = bound_source
+    explicit = source.with_name("explicit.zip")
+    explicit.write_bytes(source.read_bytes())
+    assert _resolve_source_zip(package, str(explicit)) == str(explicit)

@@ -21,6 +21,11 @@
 #   Text:    MAX4_LAB [8] tip labels; MAX4_SMALL [8] source, country, supports, scale; MAX4_HEAD [8.5] column titles and legends.
 #            Any value below 8 pt is refused (FIGURE_STYLE.md floor). MAX4_WRAP [56] source wrap (characters); MAX4_WRAP_GEO [0 = off];
 #            MAX4_LINEHEIGHT [0.85]; MAX4_SP_ROMAN=1 sets "Genus sp." with the genus italic and "sp." roman.
+#            MAX4_TYPE_MARK=superscript draws the '[Type]' of label_concise as a superscript T after the strain (taxonomy
+#            convention, e.g. NRRL B-1271^T; owner ruling 13 Nov). The T stays at the label size, so it meets the 8 pt floor; every
+#            other label gets an invisible T of the same size so all rows share one baseline. Which tips are marked is unchanged:
+#            only labels carrying [Type] (NCBI Assembly fromtype). MAX4_TYPE_MARK=unicode uses the modifier letter T (U+1D40)
+#            instead: set inside the line, so dense trees need no extra row pitch. Default (unset or 'bracket'): '[Type]' as text.
 #   Tips:    MAX4_DROP_TIPS=a,b drop tips before rooting (display only; record each one and why); MAX4_META_EXTRA=1 lets the table
 #            hold rows for tips not in the tree (ignored and counted); MAX4_ROOT=<tip> roots on an outgroup tip, MAX4_ROOT=__asis__
 #            keeps the supplied root; MAX4_DROP_ROOT=1 roots on MAX4_ROOT and leaves that tip off the drawing;
@@ -132,6 +137,27 @@ d$plot_label<-vapply(d$text,function(z){
   if(SPR&&regexpr('^[A-Z][a-z]+ sp\\.',z,perl=TRUE)[1]>0){g<-sub(' sp\\..*$','',z);return(paste0('italic(',encodeString(g,quote='"'),')~',encodeString(trimws(substring(z,nchar(g)+1)),quote='"')))}
   m<-regexpr('^(?:Candidatus [A-Z][a-z]+ [a-z]+|[A-Z][a-z]+ (?:sp\\.|[a-z]+))',z,perl=TRUE);if(m[1]<0)return(encodeString(z,quote='"'))
   k<-attr(m,'match.length');paste0('italic(',encodeString(substr(z,1,k),quote='"'),')~',encodeString(trimws(substring(z,k+1)),quote='"'))},character(1))
+TM<-env('MAX4_TYPE_MARK','bracket');if(!TM %in% c('bracket','superscript','unicode'))stop('MAX4_TYPE_MARK: bracket, superscript or unicode')
+type_left<-function(){left<-grepl('[Type]',d$plot_label,fixed=TRUE)   # every [Type] must have been converted
+  if(any(left))stop('MAX4_TYPE_MARK: [Type] in a label form not handled: ',paste(d$plot_label[left],collapse=' | '))}
+if(TM=='unicode'){   # the modifier letter U+1D40, a superscript T glyph set inside the line: no extra row pitch needed
+  d$plot_label<-gsub(' [Type] ','\u1d40 ',d$plot_label,fixed=TRUE)
+  d$plot_label<-gsub(' [Type]"','\u1d40"',d$plot_label,fixed=TRUE)
+  # no strain designation: italic("Genus species")~"[Type] (acc)" -> the T right after the name, no space
+  d$plot_label<-gsub(')~"[Type] ',')*"\u1d40 ',d$plot_label,fixed=TRUE)
+  d$plot_label<-gsub(')~"[Type]"',')*"\u1d40"',d$plot_label,fixed=TRUE)
+  type_left()
+  cat(sprintf('type mark: superscript T glyph (U+1D40) on %d tip label(s)\n',sum(grepl('\u1d40',d$plot_label,fixed=TRUE))))}
+if(TM=='superscript'){
+  d$plot_label<-gsub(' [Type] ','"^displaystyle("T")~"',d$plot_label,fixed=TRUE)   # strain [Type] [accession] -> strain^T [accession]
+  d$plot_label<-gsub(' [Type]"','"^displaystyle("T")',d$plot_label,fixed=TRUE)     # [Type] at the end of the label
+  # no strain designation: italic("Genus species")~"[Type] (acc)" -> italic("Genus species")^T (acc)
+  d$plot_label<-gsub(')~"[Type] ',')^displaystyle("T")~"',d$plot_label,fixed=TRUE)
+  d$plot_label<-gsub(')~"[Type]"',')^displaystyle("T")',d$plot_label,fixed=TRUE)
+  type_left()
+  nt<-!grepl('displaystyle("T")',d$plot_label,fixed=TRUE)   # same box height on every label: one baseline for all rows
+  d$plot_label[nt]<-paste0(d$plot_label[nt],'^phantom(displaystyle("T"))')
+  cat(sprintf('type mark: superscript T on %d tip label(s)\n',sum(!nt)))}
 QG<-env('MAX4_QUERY_GROUPS')
 if(nzchar(QG)){stopifnot('host_group' %in% names(md));d$hg<-md$host_group[ix];qg<-read.delim(QG,quote='',colClasses='character')
   HGC<-setNames(qg$colour,qg$group);hs<-unique(d$hg[d$query])

@@ -23,6 +23,7 @@ try:
     from .csv_safety import SafeDictWriter as _SafeDictWriter, SafeWriter as _SafeWriter  # v9.7.410 CSV formula-cell guard (CLAUDE_410_csv_writer_coverage)
 except ImportError:
     from mamey.csv_safety import SafeDictWriter as _SafeDictWriter, SafeWriter as _SafeWriter
+import hashlib
 import io
 import json
 import os
@@ -161,22 +162,31 @@ def render_figures_command(args) -> int:
 
     emit(f"render-figures: package={pkg}", f"  outdir={outdir}  top_n={top_n}  style={style}", sep="\n")
 
-    # Load triage board
-    candidates = sorted(pkg.glob("*_4_triage_board.csv"))
-    if not candidates:
-        msg = "triage board not found -- cannot render lead figures"
+    artifacts: dict[str, str] = {}
+    args._standard_artifacts = artifacts
+
+    from .triage_selection import AmbiguousTriageBoards, select_triage_board
+
+    try:
+        triage_csv = select_triage_board(pkg)
+        msg = "" if triage_csv else "triage board not found -- cannot render lead figures"
+        no_figure_note = "Triage board missing from package."
+    except AmbiguousTriageBoards as exc:
+        msg = str(exc)
+        no_figure_note = msg
+    if msg:
         qa_lines.append(f"[FAIL] {msg}")
         _atomic_write_text(outdir / "FIGURE_QA.md", "\n".join(qa_lines))
         _atomic_write_text(
             outdir / "NO_FIGURES_RENDERED.md",
-            "# No figures rendered\n\nTriage board missing from package.\n",
+            f"# No figures rendered\n\n{no_figure_note}\n",
         )
         emit(f"  [FAIL] {msg}")
         return 1
 
-    triage_csv = candidates[0]
-    with open(triage_csv, newline="", encoding="utf-8") as fh:
-        rows = list(csv.DictReader(fh))
+    triage_bytes = triage_csv.read_bytes()
+    source_sha256 = hashlib.sha256(triage_bytes).hexdigest()
+    rows = list(csv.DictReader(io.StringIO(triage_bytes.decode("utf-8"), newline="")))
 
     def _label(row: dict) -> str:
         from .exact_identity import exact_locus_from_mapping, exact_locus_from_native_inventory_row
@@ -252,12 +262,16 @@ def render_figures_command(args) -> int:
                 ax.grid(axis="x", linestyle="--", alpha=0.4)
                 plt.tight_layout()
                 out_png = outdir / fname
-                save_figure_pair(fig, out_png.with_suffix(""), profile="manuscript")
+                out_png, out_svg = save_figure_pair(fig, out_png.with_suffix(""), profile="manuscript")
                 from PIL import Image
-                with Image.open(out_png) as image:
-                    w_px, h_px = image.size
                 plt.close(fig)
-                size = out_png.stat().st_size
+                png_bytes = out_png.read_bytes()
+                with Image.open(io.BytesIO(png_bytes)) as image:
+                    w_px, h_px = image.size
+                size = len(png_bytes)
+                png_sha256 = hashlib.sha256(png_bytes).hexdigest()
+                svg_sha256 = hashlib.sha256(out_svg.read_bytes()).hexdigest()
+                artifacts.update({out_png.name: png_sha256, out_svg.name: svg_sha256})
                 manifest_rows.append({
                     "filename": fname,
                     "source_table": triage_csv.name,
@@ -265,6 +279,9 @@ def render_figures_command(args) -> int:
                     "dimensions": f"{w_px}x{h_px}",
                     "render_status": "OK",
                     "file_bytes": size,
+                    "source_table_sha256": source_sha256,
+                    "png_sha256": png_sha256,
+                    "svg_sha256": svg_sha256,
                 })
                 qa_lines.append(f"[PASS] {fname}  size={size} bytes  rows={len(ranked)}")
                 return True
@@ -299,7 +316,7 @@ def render_figures_command(args) -> int:
     writer = _SafeDictWriter(
         _mf_buf,
         fieldnames=["filename", "source_table", "row_count", "dimensions",
-                    "render_status", "file_bytes"],
+                    "render_status", "file_bytes", "source_table_sha256", "png_sha256", "svg_sha256"],
     )
     writer.writeheader()
     writer.writerows(manifest_rows)
@@ -522,6 +539,9 @@ def mode_b_command(args) -> int:
             partners = "; ".join((r["bgc_b"] if r["bgc_a"] == bgc_id else r["bgc_a"]) for r in tt_sorted[:4])
             parts.append(f"TERMINUS-TRUNCATION SPLIT with {partners}")
         return "; ".join(parts) or "none"
+
+    artifacts: dict[str, str] = {}
+    args._standard_artifacts = artifacts
 
     # Load triage board
     candidates = sorted(pkg.glob("*_4_triage_board.csv"))

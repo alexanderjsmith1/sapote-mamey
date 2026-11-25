@@ -124,3 +124,35 @@ def test_private_handoff_refuses_legacy_absolute_source_locator(tmp_path: Path) 
     ProjectCatalog(root).register_package(package)
     with pytest.raises(ValueError, match="absolute locator"):
         export_private_project_handoff(root, tmp_path / "handoff.zip")
+
+
+
+def test_export_refuses_when_written_bytes_do_not_match_inventory(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    package = _package(root, "runs/demo/package")
+    ProjectCatalog(root).register_package(package)
+    inventory = next(package.glob("*inventory.csv"))
+    actual = Path.read_bytes
+
+    def read(path):
+        return b"changed synthetic data\n" if path == inventory else actual(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    output = tmp_path / "handoff.zip"
+    with pytest.raises(ValueError, match="changed while exporting"):
+        export_private_project_handoff(root, output)
+    assert not output.exists()
+
+
+def test_import_checks_expected_archive_sha_before_creating_destination(tmp_path):
+    import hashlib
+
+    root = tmp_path / "project"
+    ProjectCatalog(root).register_package(_package(root, "runs/demo/package"))
+    archive = export_private_project_handoff(root, tmp_path / "archive.zip")
+    destination = tmp_path / "new-parent" / "imported"
+    with pytest.raises(ValueError, match="archive SHA-256"):
+        import_private_project_handoff(archive, destination, expected_sha256="0" * 64)
+    assert not destination.parent.exists()
+    wanted = hashlib.sha256(archive.read_bytes()).hexdigest()
+    assert import_private_project_handoff(archive, destination, expected_sha256=wanted)["handoff_sha256"] == wanted

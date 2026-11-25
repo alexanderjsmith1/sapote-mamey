@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+from shlex import quote
 import subprocess
 
 import pytest
@@ -41,20 +42,20 @@ def launcher(tmp_path):
     "sleep 90 && bash {script} fixture",
 ])
 def test_launcher_forms_are_denied_at_cap(tmp_path, launcher, form):
-    decision, stderr = _decision(tmp_path, form.format(script=launcher))
+    decision, stderr = _decision(tmp_path, form.format(script=quote(str(launcher))))
     assert decision == "DENY"
     assert str(launcher) in stderr
 
 
 def test_staggered_shell_launcher_allowed_below_cap(tmp_path, launcher):
-    decision, _ = _decision(tmp_path, f"sleep 90 && bash {launcher}", live=1, cap=2)
+    decision, _ = _decision(tmp_path, f"sleep 90 && bash {quote(str(launcher))}", live=1, cap=2)
     assert decision == "ALLOW"
 
 
 def test_inspection_and_unrelated_script_stay_out_of_scope(tmp_path, launcher):
     ordinary = tmp_path / "ordinary.sh"
     ordinary.write_text("#!/bin/sh\necho fixture\n")
-    for command in (f"cat {launcher}", f"env bash {ordinary}", "ls -la"):
+    for command in (f"cat {quote(str(launcher))}", f"env bash {quote(str(ordinary))}", "ls -la"):
         decision, stderr = _decision(tmp_path, command)
         assert decision == "ALLOW"
         assert "evaluating" not in stderr

@@ -130,6 +130,11 @@ Write the report outside the bundle. `--out` must be a new path outside the bund
   default LLM recipe. Use the product's persistent-task mechanism or a foreground process with a
   recorded session and regular status updates.
 - Do not force-overwrite an existing output directory. A parameter change creates a new run ID.
+- One heavy job at a time per machine. When several sessions share one machine, wrap each heavy run
+  with `python3 tools/build_slot.py run --who <session> --what <job> --minutes <expected> -- <command>`.
+  It queues the job, records who holds the slot, and releases it when the command ends.
+  `python3 tools/build_slot.py status` shows the holder and the queue. Watching the process list
+  for a gap is not a substitute: two waiters can start together, or one can wait forever.
 
 ## Separation of evidence and mutation
 

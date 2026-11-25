@@ -13,11 +13,11 @@ Replace this example path with that directory:
 
 ```bash
 export MAMEY_NPATLAS_DIR=../npatlas
-python tools/npatlas_provision.py doctor
+python3 tools/npatlas_provision.py doctor
 ```
 
-Check that `consumer_ready` is true and `consumer_references` lists the intended
-files. The named count uses one entry per lowercased name. `provisioned` reports
+In the doctor report, open `npatlas_dataset`. Check that `consumer_ready` is true
+and `consumer_references` lists the intended files. The named count uses one entry per lowercased name. `provisioned` reports
 a separate check for the original download.
 
 The resolver can also load fallback files; check the contributing paths before
@@ -31,13 +31,13 @@ and dataset version with yours. Use a fresh output path: existing output files
 can be replaced.
 
 ```bash
-python tools/npatlas_provision.py inspect --source ~/Downloads/NPAtlas_download.json
-python tools/npatlas_provision.py provision \
+python3 tools/npatlas_provision.py inspect --source ~/Downloads/NPAtlas_download.json
+python3 tools/npatlas_provision.py provision \
   --source ~/Downloads/NPAtlas_download.json \
   --out ../npatlas-new/all_actinobacteria_npatlas_ref.json \
   --dataset-version v2024_09 --phylum Actinobacteria --phylum Actinomycetota
 export MAMEY_NPATLAS_DIR=../npatlas-new
-python tools/npatlas_provision.py doctor
+python3 tools/npatlas_provision.py doctor
 ```
 
 `--source` selects the download; `--out` chooses the new reference file;
@@ -45,7 +45,9 @@ python tools/npatlas_provision.py doctor
 include either name and also enable schema normalization. No extra normalization
 flag is needed.
 
-Read the inspection's record count and keys. Arrays and `compounds` wrappers
+Read the inspection's record count and keys. Both inspection and provisioning hash
+the source before and after reading it. If it changes, the command refuses the
+result. A provisioning refusal for source changes leaves any existing subset in place. Arrays and `compounds` wrappers
 are detected automatically; another shape needs `--json-root`. A wrong root
 can write an empty subset. On normalized records, a genus filter needs
 `--genus-field origin_organism.genus` and the chosen `--genus`.

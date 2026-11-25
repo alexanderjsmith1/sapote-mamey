@@ -15,6 +15,13 @@ from mamey.figure_theme import (
 )
 
 
+@pytest.fixture
+def _plot_style():
+    matplotlib = pytest.importorskip("matplotlib")
+    with matplotlib.rc_context():
+        yield
+
+
 def test_exact_locus_identity_is_complete_and_ordered():
     assert exact_locus_identity("SYNTHETIC", "NODE_1_length_10000_cov_25.0", "region001", "BGC001") == (
         "SYNTHETIC / NODE_1_length_10000_cov_25.0 / region001 / BGC001"
@@ -49,7 +56,7 @@ def test_profiles_and_claim_safety_are_governed():
     assert PALETTE["navy"] == "#0B2A3D"
 
 
-def test_save_figure_pair_emits_png_and_editable_svg(tmp_path: Path):
+def test_save_figure_pair_emits_png_and_editable_svg(tmp_path: Path, _plot_style):
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -82,7 +89,7 @@ def test_save_figure_pair_emits_png_and_editable_svg(tmp_path: Path):
     assert "Judgment Deferred" not in svg_text
 
 
-def test_cross_strain_renderer_uses_theme_and_writes_source_pairs(tmp_path: Path):
+def test_cross_strain_renderer_uses_theme_and_writes_source_pairs(tmp_path: Path, _plot_style):
     pytest.importorskip("matplotlib")
     from mamey.cross_strain_figures import build_cross_strain_figures
 

@@ -42,3 +42,27 @@ def test_malformed_reference_is_reported_not_skipped(tmp_path, monkeypatch):
     _pin(monkeypatch, tmp_path)
     s = external_data.status()["npatlas"]
     assert s["consumer_ready"] is False and len(s["consumer_unreadable"]) == 1
+
+
+def test_directory_is_not_a_raw_probe_file(tmp_path, monkeypatch):
+    (tmp_path / "np_atlas.json").mkdir()
+    _pin(monkeypatch, tmp_path)
+    assert external_data.status()["npatlas"]["provisioned"] is False
+
+
+def test_readiness_and_lookup_agree_when_one_reference_has_invalid_records(tmp_path, monkeypatch):
+    bad = tmp_path / "all_actinobacteria_npatlas_ref.json"
+    good = tmp_path / "bacteria_nonactino_npatlas_ref.json"
+    bad.write_text(json.dumps({"compounds": [{"name": "not admitted"}, None]}))
+    good.write_text(json.dumps({"compounds": [{"name": "synthetic name"}]}))
+    _pin(monkeypatch, tmp_path)
+    npr._load_index.cache_clear()
+    try:
+        status = external_data.status()["npatlas"]
+        assert status["consumer_ready"] and status["consumer_named_compounds"] == 1
+        assert status["consumer_references"] == [str(good)]
+        assert len(status["consumer_unreadable"]) == 1
+        assert str(bad) in status["consumer_unreadable"][0]
+        assert list(npr._load_index()) == ["synthetic name"]
+    finally:
+        npr._load_index.cache_clear()

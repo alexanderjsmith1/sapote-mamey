@@ -96,7 +96,8 @@ def test_compare_align_biopython_refuses_overlong_query_before_align():
     fake_bio = types.ModuleType("Bio")
     fake_bio.Align = fake_align_mod
 
-    saved = {k: sys.modules.get(k) for k in ("Bio", "Bio.Align")}
+    absent = object()
+    saved = {k: sys.modules.get(k, absent) for k in ("Bio", "Bio.Align")}
     sys.modules["Bio"] = fake_bio
     sys.modules["Bio.Align"] = fake_align_mod
     try:
@@ -107,7 +108,7 @@ def test_compare_align_biopython_refuses_overlong_query_before_align():
         assert calls["n"] == 0, ".align() must NOT be called for an over-long query"
     finally:
         for k, v in saved.items():
-            if v is None:
+            if v is absent:
                 sys.modules.pop(k, None)
             else:
                 sys.modules[k] = v

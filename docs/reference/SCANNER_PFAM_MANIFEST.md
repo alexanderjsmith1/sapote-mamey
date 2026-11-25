@@ -7,7 +7,7 @@ Every selector below carries a Pfam family version (for example `PF00155.28`). T
 ## Build the HMM file
 
 ```bash
-python tools/build_scanner_hmm.py --source path/to/Pfam-A.hmm --out results/EXAMPLE/scanner_pfam.hmm --preset 35
+python3 tools/build_scanner_hmm.py --source path/to/Pfam-A.hmm --out results/EXAMPLE/scanner_pfam.hmm --preset 35
 ```
 
 Substitute the actual source and a fresh authorized destination; quote paths containing spaces. Use `--preset 148` for the larger set, or `--accessions <file>` for your own list (exactly one of the three). You need `hmmfetch` and `hmmpress` installed. The builder makes no network request. It refuses to overwrite an existing output file, index file or receipt.
@@ -16,7 +16,7 @@ Success: exit 0, the HMM file with its four index files, and `<out>.build_receip
 
 To use the file, export the variable in the shell session, for example `export SM_HMM_DB="/actual/path/scanner_pfam.hmm"`, substituting the real bound model path. The scanner checks that variable first, then its configured folders. A path that exists is not proof of a valid model file or of a completed scan. See [external data](../EXTERNAL_DATA.md), [database inspection](../TOOL_DATABASE_INSPECTION.md) and [public data provisioning](../PUBLIC_RELEASE_DATA.md).
 
-The receipt records the hash of the Pfam file you supplied. The builder does not compare the result with any earlier HMM file, so the same source bytes can give an identical model. Record your Pfam release with the receipt.
+The receipt records SHA-256 for the Pfam file, selector list, HMMER executables and generated files. The builder does not compare the result with any earlier HMM file, so the same source bytes can give an identical model. Record your Pfam release with the receipt.
 
 ## The 35 selectors
 

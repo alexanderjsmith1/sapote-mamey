@@ -48,6 +48,9 @@ dose_label <- ifelse(is.na(df$final_concentration_ug_ml) | df$final_concentratio
 df$column <- paste0(df$target_display, " | ", format(df$timepoint_hours, trim = TRUE),
                     " h | ", dose_label)
 df$row <- paste(df$strain_id, df$material_id, df$material_type, sep = " | ")
+if (anyDuplicated(df[c("row", "column")])) {
+  stop("BIOASSAY_DISPLAY_CELL_AMBIGUOUS: multiple summary rows share a heatmap cell")
+}
 df$cell <- paste0(format(round(df$mean_inhibition_pct, 1), trim = TRUE), "%\n",
                   "n=", df$observation_count, "; exp=", df$experiment_count)
 
@@ -73,4 +76,8 @@ width <- if (profile == "DOUBLE_COLUMN") 7.2 else 4.25
 height <- max(3.4, 1.7 + 0.34 * length(row_order))
 ggsave(paste0(out_prefix, ".svg"), p, width = width, height = height, limitsize = FALSE)
 ggsave(paste0(out_prefix, ".png"), p, width = width, height = height, dpi = 300, limitsize = FALSE)
-cat(paste0(out_prefix, ".svg\n", out_prefix, ".png\n"))
+outputs <- paste0(out_prefix, c(".svg", ".png"))
+if (!isTRUE(sapote_stamp_files(outputs, tool = "sapote_bioassay_figure.R"))) {
+  stop("FIGURE_STAMP_REQUIRED: bioassay image metadata could not be written", call. = FALSE)
+}
+cat(paste0(outputs, "\n"), sep = "")

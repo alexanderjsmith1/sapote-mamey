@@ -70,6 +70,7 @@ except ImportError:  # bare-script run: bundle root is one level up
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
 EFETCH = EUTILS + "efetch.fcgi"
 ELINK = EUTILS + "elink.fcgi"
+ESEARCH = EUTILS + "esearch.fcgi"
 
 KEYCHAIN_HINT = (
     "TLS verification failed. If this host re-signs TLS (self-signed certificate in chain), "
@@ -162,8 +163,32 @@ def elink_biosample(accession: str, retries: int = 3, pause: float = 0.34) -> st
     return ""
 
 
+def biosample_uid(biosample_id: str, retries: int = 3, pause: float = 0.34) -> str:
+    """BioSample UID for an accession (SAMN, SAMD or SAME), looked up with esearch <accession>[accn].
+    A numeric UID (from elink) is returned unchanged; "" when esearch finds no record.
+
+    v9.7.466: efetch db=biosample given an accession string reads only its digits as the UID. For a
+    DDBJ (SAMD) or EBI (SAME) accession that UID belongs to an unrelated NCBI (SAMN) record:
+    efetch id=SAMD00245448 returns SAMN00245448, an Oryza sativa sample with strain "NE0184", not
+    Streptomyces rubiginosohelvolus JCM 4415. So every accession is resolved to its UID first."""
+    sid = (biosample_id or "").strip()
+    if not sid or sid.isdigit():
+        return sid
+    params = {"db": "biosample", "term": f"{sid}[accn]", "retmode": "json"}
+    url = ESEARCH + "?" + urllib.parse.urlencode(params)
+    body = _get_with_retry(url, f"esearch biosample {sid}", retries, pause)
+    try:
+        ids = json.loads(body)["esearchresult"]["idlist"]
+    except (ValueError, KeyError, TypeError) as e:
+        raise RuntimeError(f"esearch response for {sid} not parseable: {e}")
+    if len(ids) > 1:
+        raise RuntimeError(f"esearch {sid}[accn] returned {len(ids)} BioSamples; expected one")
+    return str(ids[0]) if ids else ""
+
+
 def efetch_biosample(biosample_id: str, retries: int = 3, pause: float = 0.34) -> str:
-    """BioSample XML (BioSampleSet) for a SAMN accession or a BioSample UID."""
+    """BioSample XML (BioSampleSet) for a BioSample UID. Pass an accession through biosample_uid()
+    first; fetch_biosample_for() does this."""
     params = {"db": "biosample", "id": biosample_id, "retmode": "xml"}
     url = EFETCH + "?" + urllib.parse.urlencode(params)
     return _get_with_retry(url, f"efetch biosample {biosample_id}", retries, pause)
@@ -219,11 +244,24 @@ def parse_biosample(xml_text: str) -> dict:
 
 
 def fetch_biosample_for(accession: str, source_biosample: str) -> dict:
-    """The record's own BioSample: the SOURCE /db_xref when present, else elink. {} if none."""
+    """The record's own BioSample: the SOURCE /db_xref when present, else elink. {} if none.
+    v9.7.466: an accession is resolved to its UID with esearch [accn] (biosample_uid). When the
+    accession finds no record, or NCBI returns a sample whose accession differs from the one asked
+    for, the result is {"accession": <asked>, "mismatch": <reason>} and none of its values are used."""
     sid = source_biosample or elink_biosample(accession)
     if not sid:
         return {}
-    return parse_biosample(efetch_biosample(sid))
+    uid = biosample_uid(sid)
+    if not uid:
+        return {"accession": sid,
+                "mismatch": f"BIOSAMPLE_NOT_FOUND: esearch {sid}[accn] found no record; "
+                            "BioSample values not assigned"}
+    bs = parse_biosample(efetch_biosample(uid))
+    if bs and not sid.isdigit() and bs.get("accession") and bs["accession"] != sid:
+        return {"accession": sid,
+                "mismatch": f"BIOSAMPLE_ACCESSION_MISMATCH: asked for {sid}, NCBI returned "
+                            f"{bs['accession']}; BioSample values not assigned"}
+    return bs
 
 
 def deposit_city_flag(country: str) -> str:
@@ -277,7 +315,10 @@ def resolve(accession: str, expected_strain: str = "", trust_title: bool = False
     checked, type_material = "", ""
     if use_biosample:
         bs = fetch_biosample_for(accession, q["biosample"])
-        if bs:
+        if bs.get("mismatch"):
+            checked = bs.get("accession", "")
+            unresolved.append(bs["mismatch"])
+        elif bs:
             checked = bs.get("accession", "") or "linked"
             gate = expected_strain or got
             bs_strain = bs.get("strain", "")

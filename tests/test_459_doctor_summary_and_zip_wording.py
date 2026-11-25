@@ -7,6 +7,7 @@ unchanged; this card only fixes the words.
 import argparse
 import importlib.util
 import tomllib
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -78,3 +79,52 @@ def test_no_zip_warning_does_not_offer_a_flag_doctor_lacks(synthetic_bundle, cap
 def _doctor_parser():
     sub = next(a for a in cli.build_parser()._actions if a.dest == "command")
     return sub.choices["doctor"]
+
+
+def test_external_data_guidance_accepts_both_build_steps_and_urls(synthetic_bundle, monkeypatch, capsys):
+    from mamey import external_data
+    monkeypatch.setattr(external_data, "status", lambda: {
+        "literature": {"provisioned": False, "what": "corpus", "env_var": "CORPUS",
+                       "upstream": "build locally from saved PDFs"},
+        "mibig": {"provisioned": False, "what": "reference", "env_var": "MIBIG",
+                  "upstream": "https://example.org/download"},
+    })
+    _, out = _doctor(capsys)
+    assert "source or instructions: build locally from saved PDFs" in out
+    assert "source or instructions: https://example.org/download" in out
+    assert "get it from build locally" not in out
+
+
+def test_doctor_reports_regions_without_counting_other_zip_contents(synthetic_bundle, capsys):
+    for name, member in (
+        ("saved_result.zip", "package/manifest.json"),
+        ("whole_record.zip", "sequence.gbk"),
+        ("region_export.zip", "fixture.region001.gbk"),
+    ):
+        with zipfile.ZipFile(synthetic_bundle / name, "w") as archive:
+            archive.writestr(member, "synthetic content")
+    _, out = _doctor(capsys)
+    line = next(line for line in out.splitlines() if "ZIP(s) detected in current dir" in line)
+    assert "region_export.zip" in line
+    assert "saved_result.zip" not in line
+    assert "whole_record.zip" not in line
+    assert "candidate region filenames only" in line
+
+
+def test_doctor_samples_the_first_five_zip_names_in_sorted_order(synthetic_bundle, monkeypatch, capsys):
+    names = ("z_region.zip", "e.zip", "d.zip", "c.zip", "b.zip", "a.zip")
+    for name in names:
+        with zipfile.ZipFile(synthetic_bundle / name, "w") as archive:
+            member = "fixture.region001.gbk" if name.startswith("z") else "manifest.json"
+            archive.writestr(member, "synthetic content")
+    glob = Path.glob
+
+    def unsorted_glob(folder, pattern, *args, **kwargs):
+        if folder == Path(".") and pattern == "*.zip":
+            return iter(folder / name for name in names)
+        return glob(folder, pattern, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "glob", unsorted_glob)
+    _, out = _doctor(capsys)
+    assert "ZIP(s) detected in current dir" not in out
+    assert "doctor samples up to five ZIPs" in out

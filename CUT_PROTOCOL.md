@@ -155,8 +155,9 @@ selection; later source or metadata changes require new admission/validation.
 
 Unset ambient `PYTEST_ADDOPTS` before an authorized cut; the shell route refuses
 it rather than silently changing the test profile. Do not set `CUT_TIERS` to an
-empty or whitespace-only value. Omit it for the documented CODE default or
-supply an explicit supported tier selection. The partitioned workflow currently
+empty or whitespace-only value. The shell route refuses those values before
+source preparation. Omit the variable for the CODE default or supply an explicit
+supported tier selection. The partitioned workflow currently
 admits CODE only. A successful default test partition is not the configured
 slow/network release profile or artifact validation.
 

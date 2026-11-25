@@ -65,7 +65,7 @@ lead_propagation_gate	OPERATOR_ONLY	v9.7.405 lead-propagation audit (every triag
 audit_documents_wheelhouse	WIRED	v9.7.405 fail-closed preflight for the documents add-on wheelhouse (pip-resolver wheel availability, no index, no install); referenced by its unit test (test_documents_wheelhouse*); operator-run before an offline install
 ani_caption_check	WIRED	C2 ANI/AAI honesty lock; referenced by tests/test_ani_caption_check.py
 check_manifest_contract	OPERATOR_ONLY	operator CLI front door for the manifest producer/consumer contract (CODEX-407 F01); the engine-wired check is mamey's check_package_contract (validate.py, --manifest-contract flag), unit-tested by test_manifest_contract_checker_v97407
-parked_card_audit	OPERATOR_ONLY	process/QC audit of patch cards that fall out of the cut cadence (AMBER-407); read-only, runs patch --dry-run, never imported by engine code: pytest (test_parked_card_audit)
+parked_card_audit	OPERATOR_ONLY	process/QC audit of patch cards that fall out of the cut cadence; read-only, runs patch --dry-run, never imported by engine code: pytest (test_parked_card_audit)
 check_onboarding_funnel	WIRED	one-door funnel guard (every root read-me routes to `mamey_run.py start` + AGENTS.md): pytest tests/test_onboarding_funnel_guard_v97409.py
 check_patch_lane	WIRED	patch-lane structure + disposition gate (completeness of .patch/PATCH_CARD/test; full v9.7.N naming; mis-filed non-lane detection); companion to patch_packet_preflight: pytest tests/test_410_patch_lane_convention.py
 phylo_outgroup_gate	WIRED	Alignment distance-screen refusal contract exercised by test_outgroup_alignment_contract_v97416; not scientific rooting validation

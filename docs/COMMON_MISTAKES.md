@@ -202,7 +202,7 @@ explains the steps: `submit`, then `verify`, then `apply`.
 | `NO_MASTER` | No master folder. Give `--master`, or set the environment variable the message names, to an existing folder. |
 | `OCCUPIED` | `init` was pointed at a folder that exists and is not empty. Use an empty or new folder. To use an existing master, run `adopt`. |
 | `BAD_ID` | The `--chat` value is not a short id. Use letters, digits, `.`, `_` and `-` only. |
-| `INBOX_REQUIRED` | Files enter a master only through `submit`, then `verify`, then `apply`. |
+| `INBOX_REQUIRED` | Direct store is off for this master. Submit the file, then have a second person verify it and apply it. For a one-person master, see [Working alone](DATA_HOME.md#working-alone). |
 | `BAD_STATE` | The submission is not in the `SUBMITTED` state, for example it was already verified. |
 | `SELF_VERIFY` | `verify` used the same `--chat` id as `submit` (case ignored). Pass a different `--chat` id. |
 | `NEED_CHECKS` | `verify` needs `--checks` saying what you ran. To accept, number every checklist item in it. The message lists the missing numbers. |

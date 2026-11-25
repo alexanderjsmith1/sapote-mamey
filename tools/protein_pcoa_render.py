@@ -725,9 +725,9 @@ def build_panel(a, s, rows, near, run, cohorts, panel, cohort_set, colour, label
 def page_legend(a, leg, n_ref_genomes=None, has_mibig=True):
     '''Bee Fig. S9 shared-legend wording (build_pcoa_figures.py legend_handles), plus the reference genome count (M5_452 P4).
     A page with no MIBiG point in any panel (has_mibig False) has no MIBiG key, and its identity tiers say "best reference match".'''
-    who = (a.panel_label[0].split("=", 1)[1] if a.panel_label else "cohort protein")
+    who = (a.panel_label[0].split("=", 1)[1] if a.panel_label else "Cohort protein")
     ref = (getattr(a, "reference_label", None)
-           or (f"reference genomes, n = {n_ref_genomes:,} (cluster centroids)" if n_ref_genomes else "reference genomes (cluster centroids)"))
+           or (f"Reference genomes, n = {n_ref_genomes:,} (cluster centroids)" if n_ref_genomes else "Reference genomes (cluster centroids)"))
     match = "reference/MIBiG" if has_mibig else "reference"
     out = dict(ref=ref, iso_low=f"{who}, best {match} match < {a.label_below:.0f}% identity")
     if has_mibig:

@@ -6,6 +6,7 @@ identity nor publication authority. T06 label nudges remain figure-side behavior
 """
 import csv
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -16,6 +17,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _identifier_role_policy import reviewed_public_sites
+# Plain-name import, like the line above: tests/test_identifier_role_policy.py loads this file by path, with no package.
+from _python_fixture_launcher import write_python_fixture
 POLICY = Path(__file__).with_name("reviewed_public_reference_sites.json")
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,9 +48,13 @@ def _unreviewed_code_ids(root, allowed, policy_path):
 
 
 @pytest.mark.needs_arial
-def test_t06_label_nudges_are_read_from_the_cohort_table(tmp_path):
+def test_t06_label_nudges_are_read_from_the_cohort_table(tmp_path, monkeypatch):
     if not shutil.which('Rscript'):
         pytest.skip('Rscript not installed')
+    bins = tmp_path / "python_bin"
+    bins.mkdir()
+    write_python_fixture(bins / "python3", "import os,sys\nos.execv(sys.executable, [sys.executable]+sys.argv[1:])\n")
+    monkeypatch.setenv("PATH", str(bins) + os.pathsep + os.environ.get("PATH", ""))
     cohort = tmp_path / 'cohort.tsv'; data = tmp_path / 'data.tsv'
     cohort.write_text('strain\tgenus\tblock\tlabel_suffix\tnudge_x\tnudge_y\n'
                       'AS-971\tStreptomyces\tisolates\t\t-0.35\t14\nAS-972\tNocardia\tisolates\t\t0\t0\n')

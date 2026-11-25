@@ -21,9 +21,16 @@ def _run(tmp_path,tiers,child=None):
     return result,output
 
 
-@pytest.mark.parametrize('tiers',[' ','\t',' \t '])
-def test_empty_tier_selection_cannot_report_completion(tmp_path,tiers):
-    result,output=_run(tmp_path,tiers)
+@pytest.mark.parametrize('tiers', ['', ' ', '\t', ' \t '])
+def test_empty_tier_selection_is_refused_before_source_preparation(tmp_path, tiers):
+    script = ROOT / 'tools' / 'release_cut.sh'
+    source, output = tmp_path / 'unused-source', tmp_path / 'unused-output'
+    env = dict(os.environ, CUT_TIERS=tiers, PYTHON='/unused/python', PYTEST_ADDOPTS='')
+    result = subprocess.run(
+        ['bash', str(script), '0.0.1', str(source), str(output)],
+        env=env, text=True, capture_output=True, timeout=5,
+    )
+    assert not source.exists() and not output.exists()
     assert result.returncode!=0
     assert 'CUT_TIERS must select at least one tier' in result.stderr
     assert 'done' not in result.stdout

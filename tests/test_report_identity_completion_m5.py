@@ -216,3 +216,32 @@ def test_duplicate_optional_identity_synonyms_cannot_be_collapsed(tmp_path, monk
             _, rows = cr._triage_rows(pkg)
             assert "DUPLICATE_IDENTITY_HEADER" in cr._node_label(rows[0], ctx)
             assert "DUPLICATE_IDENTITY_HEADER" in cr._triage_board(pkg)
+
+
+
+def test_duplicate_triage_aliases_do_not_enter_report_summaries(tmp_path, monkeypatch):
+    pkg = package(tmp_path)
+    first = {**row(), "KCB_score": "0", "Products": "DUPLICATE_CONTROL_A"}
+    second = {**row(), "KCB_score": "0", "Products": "DUPLICATE_CONTROL_B"}
+    with (pkg / "unrelated_name_4_triage_board.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(first))
+        writer.writeheader()
+        writer.writerows([first, second])
+    ledger = cr._triage_board(pkg)
+    assert ledger.count("REPORT_IDENTITY_HOLD[DUPLICATE_TRIAGE_ALIAS]") == 2
+    assert "DUPLICATE_CONTROL_A" in ledger and "DUPLICATE_CONTROL_B" in ledger
+    findings = cr._key_findings(pkg, {})
+    assert "2 triage rows held because their aliases repeat" in findings
+    assert "DUPLICATE_CONTROL" not in findings and "low/zero-KCB" not in findings
+    matrix = cr._decision_matrix(pkg)
+    assert matrix.count(" | HOLD | ") == 2
+
+    from mamey import locus_map
+    def refuse_generation(*args, **kwargs):
+        raise AssertionError("figure generation must wait for unambiguous triage aliases")
+
+    monkeypatch.setattr(locus_map, "render_for_compile_report", refuse_generation)
+    monkeypatch.setattr(cr, "_try_generate_figures", refuse_generation)
+    report = cr.build_report(pkg)
+    assert "New figures withheld because triage aliases repeat." in report
+    assert "LOCUS_MAP_RENDER_INVALID" not in report

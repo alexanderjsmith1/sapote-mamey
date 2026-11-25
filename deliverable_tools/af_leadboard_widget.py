@@ -4,7 +4,7 @@ self-contained HTML.
 
 Flagship dashboard for the Sapote-Mamey bee/wasp actinomycete cohort: one sortable/
 filterable table of AF-capacity leads across every AS strain, plus an AF-vs-novelty
-scatter (points coloured by ⚡ priority tier). Ranked by AF capacity.
+scatter (points colored by ⚡ priority tier). Ranked by AF capacity.
 
 Data sources (all on disk, read-only):
   - strain_data/SAPOTE_PER_BGC_MASTER_all_AS.csv  (strain, bgc, products,
@@ -250,7 +250,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
   <span style="flex:1"></span>
   <span class="mut" id="count"></span>
 </div>
-<div class="sec"><h2>AF capacity vs novelty</h2><span class="r">x = novelty prior · y = AF capacity prior · colour = ⚡ priority tier</span></div>
+<div class="sec"><h2>AF capacity vs novelty</h2><span class="r">x = novelty prior · y = AF capacity prior · color = ⚡ priority tier</span></div>
 <div class="scatwrap"><svg id="scat" viewBox="0 0 1360 380" preserveAspectRatio="xMidYMid meet"></svg>
 <div class="legend" id="leg"></div></div>
 <div class="sec"><h2>AF lead board</h2><span class="r">click a header to sort · ranked by AF capacity</span></div>

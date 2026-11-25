@@ -6,9 +6,10 @@ Thanks for your interest in Sapote-Mamey.
 - **Claim-safety is non-negotiable.** Outputs are class-level hypotheses with judgment deferred;
   never introduce structure/bioactivity claims beyond the evidence, and preserve the mandatory
   claim-safety language in any emitted text.
-- **No third-party data or tools in the repo.** External assets (Pfam, BLAST DBs, MIBiG, GTDB,
-  genomes) are acquired by the operator under their own licenses — see
-  `docs/EXTERNAL_ASSETS_GUIDE.md`. Do not commit databases, HMMs, genomes, or cohort-private data.
+- **Keep external assets separate.** Operators provision their databases, HMMs and genome collections
+  as described in the [external assets guide](docs/EXTERNAL_ASSETS_GUIDE.md). The bundle's documented
+  public fixtures and vendored components are listed in [NOTICE](NOTICE) and the
+  [third-party licenses](docs/THIRD_PARTY_LICENSES.md). Keep cohort-private data outside the repository.
 - **Generic, portable code.** No personal paths or private cohort identifiers in shipped code or
   docs. Resolve roots from environment variables / configuration, never a hard-coded home.
 

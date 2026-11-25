@@ -137,18 +137,24 @@ It writes `bioassay_observations_admitted.tsv`, `bioassay_summary.tsv`,
 The factory emits observations, grouped summaries, caption/methods metadata and
 a receipt. Rendering needs R (`Rscript`; see [prerequisites](PREREQUISITES.md)). It uses
 `tools/sapote_bioassay_figure.R` and produces 300-DPI PNG plus SVG. `PASS_DATA_READY_R_NOT_REQUESTED` means data only;
-`PASS_FIGURE_FACTORY_RENDERED` means R returned zero and both files exist.
+`PASS_FIGURE_FACTORY_RENDERED` means R returned zero and both output files were nonempty.
+The render receipt records the profile and title arguments and binds the summary, R script and
+theme by hash. These inputs are checked again after rendering.
 Inspect the actual images, labels and density before using them.
 
 Means weight observation rows equally, including rows from different experiments.
 Read observation and experiment counts with the mean and raw range.
-The summary keeps more grouping fields than the plot's row/column labels; check
-for distinct summary rows sharing a displayed cell and hold an ambiguous overplot.
+The summary retains grouping fields that the heatmap does not display. If two summary rows would
+share one cell, the renderer returns `BIOASSAY_DISPLAY_CELL_AMBIGUOUS` before writing graphics.
+Review the grouping and use a summary with one row per displayed cell.
 
 Keep the raw-source mapping/hashes separately: the factory binds the admitted
 table, not every raw file named in its rows. Save the config, renderer/theme
 versions and output hashes with the receipt. Retry a failed build in a fresh
 destination after inspecting any remaining temporary files.
+
+The native R renderer stamps its SVG and PNG with its renderer name. A stamping failure makes
+the renderer exit nonzero. Run the image provenance checker before using a rendered file.
 
 <a id="tree-and-mode-b-boundary"></a>
 ## Select values for a tree

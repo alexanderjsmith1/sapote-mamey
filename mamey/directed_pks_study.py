@@ -107,7 +107,7 @@ def private_identifier_hits(obj: Any, rules: dict[str, Any] | None = None) -> li
     # SCHEMA-P02: the old default AS-\d{3} caught only 3-digit AS ids — it MISSED the real 2-digit
     # (AS-XXX/AS-XXX) and 4-digit AS strains, and AJS-/PENDING- entirely, which are unconditionally
     # private everywhere else (cli.py release-tag logic, redact_public_tier). Broadened to the
-    # canonical private prefixes: AS-\d{2,4} (matching redact_public_tier; AS-1 prose excluded),
+    # canonical private prefixes: AS-\d{2,4} (matching redact_public_tier; one-digit AS prose excluded),
     # plus AJS-/PENDING-\d{1,4}. The (?<![A-Za-z]) lookbehind keeps CAS-/MCAS-/LAS- and the AS-XXX
     # placeholder from matching. A rules-registry override still wins.
     pattern = policy.get("private_strain_regex") or r"(?<![A-Za-z])(?:AJS-\d{1,4}|PENDING-\d{1,4}|AS-\d{2,4})"

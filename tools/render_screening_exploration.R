@@ -16,7 +16,14 @@ score_bounded <- '--score-0-100' %in% opts
 full_args <- commandArgs(trailingOnly=FALSE)
 script_path <- sub('^--file=', '', full_args[grepl('^--file=',full_args)])
 script_path <- gsub('~+~',' ',script_path,fixed=TRUE)
-source(file.path(dirname(normalizePath(script_path,mustWork=TRUE)),'sapote_figure_theme.R'))
+script_dir <- dirname(normalizePath(script_path,mustWork=TRUE))
+source(file.path(script_dir,'sapote_figure_theme.R'))
+stamp_script <- file.path(script_dir,"stamp_figure.py")
+if (!file.exists(stamp_script)) stamp_script <- file.path(script_dir,"tools","stamp_figure.py")
+if (!file.exists(stamp_script) || !nzchar(Sys.which("python3"))) {
+ stop("FIGURE_STAMP_REQUIRED: local stamp_figure.py and python3 are required",call.=FALSE)
+}
+Sys.setenv(SAPOTE_STAMP_SCRIPT=stamp_script,PYTHONDONTWRITEBYTECODE="1")
 # Generic categories use the documented blue/green family, not cohort-role colors.
 palette <- c('#2c6fbb','#a8ddb5','#52a878','#1d6e44','#666666')
 theme_set(sapote_theme(base_pt=11) + theme(legend.position='bottom',
@@ -52,6 +59,9 @@ save_plot <- function(p,stem,w,h) {
  p <- p + labs(caption=NULL)
  ggsave(paths[1],p,width=w,height=h,dpi=300,bg='white')
  ggsave(paths[2],p,width=w,height=h,device=grDevices::pdf,useDingbats=FALSE,bg='white')
+ if (!isTRUE(sapote_stamp_files(paths[1:2],"render_screening_exploration.R"))) {
+  stop("FIGURE_STAMP_REQUIRED: renderer metadata could not be written",call.=FALSE)
+ }
  emitted <<- c(emitted,paths)
  n_figures <<- n_figures + 1L
 }

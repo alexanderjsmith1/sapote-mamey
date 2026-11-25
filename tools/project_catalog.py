@@ -37,6 +37,7 @@ def main() -> int:
     imported = sub.add_parser("import-private", help="verify and import a private handoff into an empty root")
     imported.add_argument("--project-root", required=True)
     imported.add_argument("--input", required=True)
+    imported.add_argument("--sha256", help="Expected archive SHA-256 received from the sender")
     args = parser.parse_args()
     if args.command == "register":
         payload = ProjectCatalog(args.project_root).register_package(args.package).as_dict()
@@ -48,7 +49,10 @@ def main() -> int:
         output = export_private_project_handoff(args.project_root, args.out)
         sys.stdout.write(str(output) + "\n")
     else:
-        payload = import_private_project_handoff(args.input, args.project_root)
+        try:
+            payload = import_private_project_handoff(args.input, args.project_root, expected_sha256=args.sha256)
+        except ValueError as exc:
+            parser.exit(2, f"Import refused: {exc}\n")
         sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
     return 0
 

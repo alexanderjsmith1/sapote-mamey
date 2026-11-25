@@ -44,6 +44,7 @@ MANIFEST = ROOT / "MODULE_MANIFEST.txt"
 SOURCE_CHECKSUMS = ROOT / "SOURCE_CHECKSUMS_SHA256.txt"
 CHANGELOG = ROOT / "CHANGELOG.md"
 
+_EMPTY_SCAN = "MODULE_SCAN_EMPTY: no Python modules found under mamey/"
 _JUSTIFY_RE = re.compile(r"(?:Consolidates|Accretion-justified)\s*:", re.IGNORECASE)
 
 
@@ -138,11 +139,14 @@ def write_manifest() -> int:
               f"under mamey/ could not be scanned (unreadable); refusing to write an "
               f"incomplete MODULE_MANIFEST.txt: {unreadable}\n")
         return 1
+    if not mods:
+        sys.stderr.write(f"ERROR: {_EMPTY_SCAN}; refusing to write MODULE_MANIFEST.txt\n")
+        return 1
     lines = [
-        "# MODULE_MANIFEST.txt — tracked mamey/ module inventory (accretion gate baseline)",
+        "# MODULE_MANIFEST.txt — generated mamey/ module inventory",
         "# Format: <relpath>\\t<one-line purpose from module docstring>",
         "# Regenerated at cut time by tools/check_module_accretion.py --write.",
-        "# The accretion gate fails a cut that ADDS a module not listed here without a",
+        "# The accretion baseline is SOURCE_CHECKSUMS_SHA256.txt. Additions require a",
         "# Consolidates:/Accretion-justified: line in the CHANGELOG entry.",
         "",
     ]
@@ -160,6 +164,7 @@ def check(as_json: bool = False) -> int:
     except (OSError, UnicodeError, SealedBaselineError) as exc:
         baseline_error = str(exc)
         known = set()
+    scan_error = _EMPTY_SCAN if not cur and not unreadable else None
     added = {m for m in cur if m not in known}
     removed = {m for m in known if m not in cur}
     entry = newest_changelog_entry()
@@ -175,6 +180,7 @@ def check(as_json: bool = False) -> int:
         "modules_in_manifest": len(known),
         "baseline_source": SOURCE_CHECKSUMS.name,
         "baseline_error": baseline_error,
+        "scan_error": scan_error,
         "added": sorted(added),
         "removed": sorted(removed),
         "justified_in_changelog": sorted(justified),
@@ -190,6 +196,8 @@ def check(as_json: bool = False) -> int:
               f"(net {report['net_module_delta']:+d})")
         if baseline_error:
             sys.stderr.write(f"  ACCRETION GATE FAIL — {baseline_error}\n")
+        if scan_error:
+            sys.stderr.write(f"  ACCRETION GATE FAIL — {scan_error}\n")
         if removed:
             emit(f"  removed since manifest: {sorted(removed)}")
         if added:
@@ -210,10 +218,10 @@ def check(as_json: bool = False) -> int:
             sys.stdout.write("  Fix: add an 'Accretion-justified: <module.py> — <reason>' (or "
                              "'Consolidates: ...') line to the newest CHANGELOG entry. "
                              "Regenerating MODULE_MANIFEST.txt does not change the sealed checksum baseline.\n")
-        if not unjustified and not unreadable and not baseline_error:
+        if not (unjustified or unreadable or baseline_error or scan_error):
             emit("  accretion gate: PASS")
 
-    return 1 if (unjustified or unreadable or baseline_error) else 0
+    return 1 if (unjustified or unreadable or baseline_error or scan_error) else 0
 
 
 def main() -> int:

@@ -60,9 +60,15 @@ Ecology follows the genome, not the collection label:
 ## 5. Check a deliverable manifest
 
 ```bash
-python tools/check_deliverable_suite.py --manifest <file> [--mode {smoke,standard,gold}] [--artifact-root <dir>]
+python3 tools/check_deliverable_suite.py --manifest <file> [--mode {smoke,standard,gold}] [--artifact-root <dir>]
 ```
 
-The manifest is a 13-row table; use [the template](../DELIVERABLE_MANIFEST_TEMPLATE.md). The checker requires the reported statuses, reasons and some gold text and count fields. Default mode is `standard`; pass `--mode gold` for the gold text checks. It rejects `JUDGMENT_PENDING`.
+Use the [manifest template](../DELIVERABLE_MANIFEST_TEMPLATE.md). The checker requires
+items 1–13 once each, with a status and a path or reason. The default is `standard`.
+Use `--mode gold` to check the reported completeness and Mode B card count.
+That mode rejects `JUDGMENT_PENDING`.
 
-It checks artifact paths only when you pass `--artifact-root <folder>`. It does not compare checksums, tie counts to the package, require unique rows or enforce batch size. A zero exit does not certify content or scientific validity. See the [deliverable contract](../DELIVERABLE_CONTRACT.md).
+To check files on disk, pass an existing directory as `--artifact-root`. Each
+COMPLETE path must resolve to a regular file within it. The checker leaves
+hash verification, package-count reconciliation and scientific review to you.
+See the [deliverable contract](../DELIVERABLE_CONTRACT.md).

@@ -32,7 +32,7 @@ def _contig_gc(seq: str) -> float | None:
     return (s.count("G") + s.count("C")) / acgt * 100.0 if acgt else None
 
 
-# AMBER-03-3: floor for a free-living actinomycete genome. The smallest complete
+# floor for a free-living actinomycete genome. The smallest complete
 # actinomycete genomes are ~3.5 Mb (obligate symbionts aside); everything in this
 # project's cohorts is 7-10 Mb. A record far below this is almost always a PARTIAL
 # GenBank submission — one plasmid, one scaffold, one WGS record — not a small genome.
@@ -61,7 +61,7 @@ def assembly_sanity_check(seqs: dict[str, str], *, expected_gc: float | None = N
       (b) per-contig GC dispersion is high (sd above threshold — clean genomes ~1-2%, the
           contaminated drafts were 7-12%);
       (c) assembly size is outside an expected genus range (if one is given);
-      (d) AMBER-03-3: assembly size is far below the actinomycete floor, with no prior
+      (d) assembly size is far below the actinomycete floor, with no prior
           needed — the partial-GenBank-submission case;
       (e) assembly size is above the actinomycete ceiling, with no prior needed — the
           duplicated, binned or mixed-assembly case, whose BGC count is inflated.
@@ -106,7 +106,7 @@ def assembly_sanity_check(seqs: dict[str, str], *, expected_gc: float | None = N
         if genome_bp < lo or genome_bp > hi:
             flags.append("ASSEMBLY_SANITY")
 
-    # (d) AMBER-03-3: no prior needed. A record far below the actinomycete floor is a
+    # (d) no prior needed. A record far below the actinomycete floor is a
     # partial submission; its BGC count must not be read as a measurement of the organism.
     partial_submission = False
     if min_genome_bp and genome_bp and genome_bp < min_genome_bp:
@@ -155,7 +155,7 @@ def assembly_tier(interior_pct: float | None) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Assembly CONTIGUITY quality + machine-generated caveat text  (AMBER-03-1)
+# Assembly CONTIGUITY quality + machine-generated caveat text
 # ---------------------------------------------------------------------------
 # assembly_tier() above is derived from interior_pct — the fraction of BGCs that
 # sit fully inside a contig. It answers "how trustworthy is the BGC inventory?",

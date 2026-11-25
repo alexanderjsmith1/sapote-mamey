@@ -70,7 +70,7 @@ ACCESSION_RE = re.compile(
 #:  1. it requires 4-6 letters, so the 2-letter INSDC prefixes (``CP025018.1``, ``AP...``) never
 #:     matched — which is precisely why the six bad IDs were not caught;
 #:  2. it only sees the dotted form, but once a filename is sanitised the label is ``CP025018_1``.
-#: Letter/digit counts are kept TIGHT on purpose: ``SID10815`` (3 letters + 5 digits) is a governed
+#: Letter/digit counts are kept TIGHT on purpose: a three-letter, five-digit strain ID may be a governed
 #: cohort strain, and flagging it would block real work. 2-letter prefixes therefore demand >=6
 #: digits, and 4-6 letter prefixes demand >=6 digits.
 _EXTRA_ACCESSION_RE = re.compile(
@@ -98,7 +98,7 @@ def looks_like_accession(strain_id: str) -> bool:
 # id silently ships as this accession-derived, non-identity label with zero warning -- one
 # filename shape away from the exact 2026-08-20 incident (CP025018_1, CP108695_1, ...) this
 # module exists to catch. Reuses the same letter/digit-count discipline as ``_EXTRA_ACCESSION_RE``
-# (2-letter prefixes still demand >=6 digits, protecting real cohort ids like ``SID10815``) but
+# (2-letter prefixes still demand >=6 digits, protecting three-letter, five-digit cohort IDs) but
 # only requires the accession-shaped token to be followed by an underscore or end-of-string,
 # rather than requiring it to be the entire label.
 _ACCESSION_PREFIX_RE = re.compile(
@@ -150,7 +150,7 @@ def _from_archive(input_zip: str) -> tuple[Optional[str], Optional[str]]:
 
 # v9.7.409 (BC hostile audit H2): a strain id becomes a directory name, a file prefix and a zip name.
 # `--strain '../escaped'` created a directory OUTSIDE the caller's --outdir on the sealed .408 engine, and
-# `--strain 'AS-1; echo X; $(id)'` was accepted verbatim (no shell ran, but every downstream shell tool
+# `--strain 'example; echo X; $(id)'` was accepted verbatim (no shell ran, but every downstream shell tool
 # — BLAST, bash helpers — would break or worse). Path separators, traversal, whitespace and shell
 # metacharacters are refused before anything is written.
 SAFE_STRAIN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")

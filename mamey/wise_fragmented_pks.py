@@ -124,7 +124,7 @@ def write_wise_batches(records: Iterable[RankedProteinRecord], outdir: str | Pat
     batches = split_ranked_fasta_by_residues(records, target_residues=target_residues, hard_cap=hard_cap)
     n_emit = len(batches) if emit_all else min(active_files, len(batches))
     batch_rows=[]; ledger_rows=[]
-    # BC2_399 fix: the queue_id's own "85K" segment was a hardcoded literal describing the
+    # Prior fix: the queue_id's own "85K" segment was a hardcoded literal describing the
     # DEFAULT target_residues (85_000), regardless of the actual `target_residues` this call
     # was given -- a caller using EXTRA_SAFE_TARGET_RESIDUES (50K) or any other custom value
     # still got a queue ID that claimed "85K". Reproduced directly: write_wise_batches(...,

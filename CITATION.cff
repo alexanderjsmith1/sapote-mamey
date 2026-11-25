@@ -2,14 +2,15 @@ cff-version: 1.2.0
 message: "If you use Sapote-Mamey, please cite it as below."
 type: software
 title: "Sapote-Mamey: claim-safe interpretive genome mining for actinomycete biosynthetic gene clusters"
-version: 9.7.465
-date-released: "2026-11-10"
+version: 9.7.466
+date-released: "2026-11-24"
 authors:
   - family-names: "Smith"
     given-names: "Alexander J."
     orcid: "https://orcid.org/0000-0002-7987-1460"
-license: "MIT AND CC-BY-4.0"
-license-url: "https://github.com/alexanderjsmith1/sapote-mamey/blob/main/LICENSE"
+license: MIT
+# This record describes the software. See LICENSE-DOCS.txt for the files
+# covered by CC-BY-4.0 and NOTICE for bundled third-party materials.
 repository-code: "https://github.com/alexanderjsmith1/sapote-mamey"
 keywords:
   - genome mining
@@ -85,5 +86,10 @@ references:
     start: "W32"
     end: "W38"
     doi: "10.1093/nar/gkaf334"
-    pmid: "40276974"
-    pmcid: "PMC12230676"
+    identifiers:
+      - type: url
+        description: "PubMed (PMID 40276974)"
+        value: "https://pubmed.ncbi.nlm.nih.gov/40276974/"
+      - type: url
+        description: "PubMed Central (PMCID PMC12230676)"
+        value: "https://pmc.ncbi.nlm.nih.gov/articles/PMC12230676/"

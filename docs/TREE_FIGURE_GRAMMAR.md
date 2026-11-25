@@ -24,7 +24,8 @@ A reference label shows the organism, the deposited isolation source and country
 Keep the collection origin apart from any later handling location.
 
 Reference tips use the form `<organism> <strain> [Type] [<accession>]`, as in
-[Figure house rules](FIGURE_HOUSE_RULES.md). The accession goes in brackets. Put deposited source text in
+[Figure house rules](FIGURE_HOUSE_RULES.md). In the drawn figure, `render_max4_tree.R` with `MAX4_TYPE_MARK=superscript` shows
+the `[Type]` token as a superscript T after the strain (house rule 7); the label data keep the token. The accession goes in brackets. Put deposited source text in
 parentheses or in the caption, and label it so it is not mistaken for an accession. Pull accessions out
 before you read organism text. A culture collection code is not an accession. One accession repeated on a tip
 is redundant. Two different accessions on one tip need reconciling.

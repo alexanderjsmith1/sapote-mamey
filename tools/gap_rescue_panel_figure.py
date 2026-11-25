@@ -120,9 +120,9 @@ def _draw_page(maps, idx, letters, width_in, with_key, classes, unclear, gecco, 
     plt.rcParams.update({"font.family": "sans-serif", "font.sans-serif": ["Arial", "Liberation Sans", "DejaVu Sans"]})
     imgs = [Image.open(maps[i][1]) for i in idx]
     hs = [im.height / DPI for im in imgs]
-    handles = [Patch(fc=glm.CLASS_FILL[c], ec="#333333", lw=0.6, label=c) for c in classes]
+    handles = [Patch(fc=glm.CLASS_FILL[c], ec="#333333", lw=0.6, label=glm.class_label(c)) for c in classes]
     if unclear:
-        handles.append(Patch(fc="white", ec="#333333", lw=0.6, ls="--", label="class unclear"))
+        handles.append(Patch(fc="white", ec="#333333", lw=0.6, ls="--", label=glm.CLASS_UNCLEAR_LABEL))
     side = bool(gecco) and width_in >= SIDE_BARS_MIN_WIDTH
     kh = key_height(len(handles), cols) + (GECCO_KEY_H if gecco and not side else 0.0) if with_key else 0.0
     bar_w, leg_x = (1.3, 3.55) if side else (1.8, 2.45)

@@ -25,4 +25,5 @@ def test_key_only_when_a_tip_carries_T():
 
 def test_caption_uses_the_key_function():
     s = (HERE / "tools" / "placement_display.py").read_text()
-    assert "reference strains{type_key(rows)}." in s and "reference strains; (T), type strain." not in s
+    # The caption builds its key with type_key(); the mark style may be passed as a second argument.
+    assert "reference strains{type_key(rows" in s and "reference strains; (T), type strain." not in s

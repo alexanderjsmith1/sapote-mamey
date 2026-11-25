@@ -2,6 +2,16 @@
 
 What changed in the Mamey engine at each version bump, and whether outputs stay comparable. Newest first. Each bump also has a CHANGELOG entry.
 
+## Engine 1.9.182 — first bundle: v9.7.466
+
+Validation is stricter, rejected outgroup rows are never selected, and one evidence file is byte-stable. RG-GMCI scores, ranks and thresholds, KnownClusterBlast values, the engine's novelty scores and lead tiers are unchanged, so scored fields stay poolable with 1.9.181. What differs:
+- `validate`: a package whose manifest lacks `strain_id`, `mode` or `bgcs` has status `FAIL`, and `manifest_required_fields` names the missing fields. 1.9.181 validated it with those gates switched off.
+- `validate`: bioactivity metadata that the admission rules reject (example-only, unknown schema, a malformed object) fails the package. 1.9.181 recorded it in `bioactivity_metadata_gate` and still passed the package. Typed absence (`NOT_SUPPLIED`) still passes.
+- Phylo evidence and the outgroup registry tools: a row whose status starts with `REJECTED` is never selected.
+- The antiSMASH evidence-parse JSON writes the two `kcb_similarity` keys of a record (its id and its name) in sorted order. Values are unchanged; the file's bytes no longer vary between runs.
+
+Existing outputs are not rewritten.
+
 ## Engine 1.9.181 — first bundle: v9.7.465
 
 Fields that read a missing measurement as a result now say it was not measured. RG-GMCI scores, ranks and thresholds, KnownClusterBlast values and the engine's novelty scores (`mamey/scoring.py`) are unchanged. Not poolable with 1.9.180 on these fields:

@@ -268,7 +268,8 @@ def table_rows(rows, splits, core_identity: str, families: dict, annotations: di
     a strain protein (best_protein id or best_locus tag) to its family; `known_tags` are this genome's locus tags, so a
     split whose pieces are not both in it is not shown as one. With `positions` (gene_positions), each dict also has the
     POSITION_COLS keys."""
-    rows = sorted(rows, key=lambda r: int(r.get("reference_gene") or 0))
+    from gap_rescue_shared_protein import SHARED_STATUS, apply_one_protein_one_reference_gene   # ruling 696; idempotent
+    rows = sorted(apply_one_protein_one_reference_gene(rows), key=lambda r: int(r.get("reference_gene") or 0))
     # An absent outcome is not a negative search result. Refuse before any
     # table is written, including rows that happen to contain a stale best hit.
     if any(not isinstance(r.get("status"), str) or not r["status"].strip() for r in rows):
@@ -296,7 +297,7 @@ def table_rows(rows, splits, core_identity: str, families: dict, annotations: di
     # whether it reflects a fused gene, a duplication or a paralog is a hypothesis the table does not decide.
     by = {}
     for i, r in enumerate(rows):
-        if r.get("status") != "MISSING_NOT_FOUND" and r.get("best_locus") and i not in clear:
+        if r.get("status") not in ("MISSING_NOT_FOUND", SHARED_STATUS) and r.get("best_locus") and i not in clear:
             by.setdefault(r["best_locus"], []).append(r)
     for locus, rs in by.items():
         if len(rs) > 1:
@@ -331,6 +332,18 @@ def table_rows(rows, splits, core_identity: str, families: dict, annotations: di
                                   if c == "Strand" else " + ".join(vals) if all(p["Contig"] for p in pieces) else "")
                 out[-1]["Position note"] = "; ".join(f"piece {n}: {p['Position note']}"
                                                      for n, p in enumerate(pieces, 1) if p["Position note"])
+            continue
+        if r.get("status") == SHARED_STATUS:   # ruling 696: shown plainly, not counted, no ribbon
+            out.append({"CDS": r.get("best_locus", ""), "Size (aa)": str(r.get("best_len_aa") or ""),
+                        "Protein family (antiSMASH)": families.get(r.get("best_protein", "")) or families.get(r.get("best_locus", "")) or "",
+                        "Reference gene": r.get("name", ""), "Reference size (aa)": _len(r.get("reference_len_aa")),
+                        "Local/reference size ratio": _ratio(r.get("best_len_aa"), r.get("reference_len_aa")),
+                        "Reference annotation": annotations.get(r.get("name", "")) or r.get("reference_product", ""),
+                        "Identity (%)": _num(r.get("best_identity_pct")),
+                        "Location": f"matched more strongly to {r.get('shared_stronger_gene') or 'another reference gene'}; not counted here"})
+            if positions is not None:
+                out[-1].update(_bound_position(r["best_locus"], positions, r.get("best_len_aa"), r.get("best_contig", ""))
+                               if r.get("best_locus") else dict.fromkeys(POSITION_COLS, ""))
             continue
         found = r.get("status") != "MISSING_NOT_FOUND" and bool(r.get("best_locus"))
         loc = _location(r, core_bgc, core_contig)
@@ -441,6 +454,8 @@ def write_gene_table(out, rows, splits, core_identity: str, label: str, referenc
     prots (load_genome's proteins) fills the TSV's POSITION_COLS; without it they are blank.
     """
     out = Path(out)
+    from gap_rescue_shared_protein import apply_one_protein_one_reference_gene   # ruling 696; idempotent
+    rows = apply_one_protein_one_reference_gene(rows)
     table = table_rows(rows, splits, core_identity, families, reference_annotations(reference), edge, known_tags,
                        gene_positions(prots) if prots else None)
     with open(out / "gene_table.tsv", "w", newline="") as fh:
@@ -688,6 +703,8 @@ def write_window_table(out, run: Path, zip_path, names=None, trim_bp: int = 2000
     receipt = json.loads((Path(run) / "gap_rescue_receipt.json").read_text())
     with open(Path(run) / "gap_rescue.tsv", newline="") as fh:
         rows = list(csv.DictReader(fh, delimiter="\t"))
+    from gap_rescue_shared_protein import apply_one_protein_one_reference_gene
+    rows = apply_one_protein_one_reference_gene(rows)
     cds, products = genome_cds(zip_path)
     table, facts = window_rows(rows, cds, receipt["core"], names, trim_bp)
     with open(out / "gene_window_table.tsv", "w", newline="") as fh:
@@ -774,6 +791,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(args)
     import json
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from gap_rescue_shared_protein import apply_one_protein_one_reference_gene
     import gap_directed_rescue as gdr
     receipt = json.loads((a.run / "gap_rescue_receipt.json").read_text())
     prots, regions = gdr.load_genome(a.zip, receipt["label"])
@@ -781,7 +799,7 @@ def main(argv=None) -> int:
     if core is None:
         raise SystemExit(f"{receipt['core']} is not a region of this zip; check --zip and the saved run receipt")
     fams = protein_families(prots)
-    rows = list(csv.DictReader(open(a.run / "gap_rescue.tsv"), delimiter="\t"))
+    rows = apply_one_protein_one_reference_gene(list(csv.DictReader(open(a.run / "gap_rescue.tsv"), delimiter="\t")))
     splits = list(csv.DictReader(open(a.run / "gap_rescue_split_genes.tsv"), delimiter="\t")) \
         if (a.run / "gap_rescue_split_genes.tsv").exists() else []
     known_tags = {v["tag"] for v in prots.values()}

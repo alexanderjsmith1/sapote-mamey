@@ -774,7 +774,7 @@ def _kcb_similarity_from_rec(rec, name, out):
                 row["similarity"] = score.get("similarity")
         elif first is not None:
             row["shape_error"] = "RANKING_ENTRY_NOT_PAIR"
-        for rid in ids:
+        for rid in sorted(ids):  # set order follows the process hash seed; sorted keeps the JSON byte-stable
             out.setdefault(f"{rid}_c{region}", []).append(row)
 
 

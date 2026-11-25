@@ -143,8 +143,8 @@ def _has_content_line(path):
 
 
 def _strain(pkg):
-    m = _load_json(os.path.join(pkg, "manifest.json")) or {}
-    sid = m.get("strain") or m.get("strain_id")
+    manifest = _load_json(os.path.join(pkg, "manifest.json"))
+    sid = (manifest.get("strain") or manifest.get("strain_id")) if isinstance(manifest, dict) else None
     if sid:
         return sid
     # fall back to filename prefix
@@ -342,16 +342,14 @@ def s7_compile(pkg, deliv, ctx):
 
 
 def s8_suite(pkg, deliv, ctx):
-    # 13-item deliverable contract via check_deliverable_suite.py against a filled manifest
-    dm = None
-    for r in [deliv, pkg, os.getcwd()]:
-        if not r:
-            continue
-        g = glob.glob(os.path.join(r, "DELIVERABLE_MANIFEST*.md"))
-        if g:
-            dm = g[0]; break
+    strain = ctx.get("strain") or _strain(pkg)
+    if not isinstance(strain, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", strain):
+        return PENDING, "package strain identity unavailable for deliverable manifest selection"
+    name = f"DELIVERABLE_MANIFEST_{strain}.md"
+    dm = next((os.path.join(root, name) for root in (deliv, pkg)
+               if root and os.path.isfile(os.path.join(root, name))), None)
     if not dm:
-        return PENDING, "no DELIVERABLE_MANIFEST_<strain>.md (emit + fill, then check_deliverable_suite.py)"
+        return PENDING, f"no {name} in the selected deliverables folder or package"
     # v9.7.410: the real tool is tools/check_deliverable_suite.py (one level above
     # mamey/), never mamey/check_deliverable_suite.py — the old path never existed, so the
     # subprocess raised and the gate silently degraded to PENDING with a spurious reason.
@@ -374,14 +372,18 @@ def s9_receipt(pkg, deliv, ctx):
     # has been cleared, so it must not read as PASS.
     if not isinstance(man, dict):
         return PENDING, "package manifest.json missing or unreadable; judgment state not established"
-    gc = json.dumps(man).find("JUDGMENT_PENDING")
-    receipt = _first(pkg, "*judgment_receipt*") or (os.path.join(pkg, "commit_receipt.json") if os.path.exists(os.path.join(pkg, "commit_receipt.json")) else None)
-    if gc != -1:
-        # tools/sapote_judgment_receipt.py writes a separate receipt; it does not edit manifest.json,
-        # so producing a receipt alone does not clear this step.
-        return PENDING, ("manifest still carries JUDGMENT_PENDING; W9 reads manifest.json only, and a "
-                         "separate judgment receipt does not change it")
-    return PASS, f"gold_completeness not JUDGMENT_PENDING; receipt={os.path.basename(receipt) if receipt else 'n/a'}"
+    gate_path = os.path.join(pkg, "gate_validation.json")
+    if os.path.lexists(gate_path):
+        record_name = "gate_validation.json"
+        record = _load_json(gate_path)
+    else:
+        record_name = "manifest.json"
+        record = man
+    state = record.get("gold_completeness") if isinstance(record, dict) else None
+    if state not in ("PASS", "COMPLETE"):
+        return PENDING, (f"{record_name} gold_completeness={state!r}; "
+                         "a separate judgment receipt does not change it")
+    return PASS, f"{record_name} gold_completeness={state}"
 
 
 def s10_close(pkg, deliv, ctx):
@@ -400,7 +402,7 @@ STEPS = [
     ("W6", "Narrative set (lay/ecology/ferm)",       True,  "W4", s6_narrative, "DELIVERABLE_CONTRACT A2"),
     ("W7", "Compiled report (readiness gate)",       True,  "W6", s7_compile,   "mamey compile-report --strict"),
     ("W8", "13-item deliverable suite contract",     True,  "W7", s8_suite,     "tools/check_deliverable_suite.py"),
-    ("W9", "Judgment receipt (gold_completeness)",   True,  "W8", s9_receipt,   "tools/sapote_judgment_receipt.py"),
+    ("W9", "Package judgment state (gold_completeness)", True, "W8", s9_receipt, "gate_validation.json"),
     ("W10","Session close + exactly-8 next-paths",   True,  "W9", s10_close,    "tools/session_checklist.py"),
 ]
 

@@ -102,3 +102,43 @@ def test_strict_validate_warns_when_ids_were_checked_for_form_only(tmp_path):
                          cwd=bundle, capture_output=True, text=True, timeout=300).stdout
     assert "WORKBOOK_ID_AUTHORITY_WARNING" in out
     assert '"bgc_id_authority": "FORMAT_ONLY"' in out
+
+
+
+def test_header_only_inventory_cannot_admit_formatted_ids(tmp_path):
+    path = _workbook(tmp_path, {})
+    inventory = path.parent / "EXAMPLE_2_inventory.csv"
+    inventory.write_text("BGC_ID\n", encoding="utf-8")
+    result = validate_workbook_content(path)
+    assert result["status"] == "FAIL"
+    assert result["inventory_binding"]["state"] == "EMPTY"
+    assert result["bgc_id_authority"] == "PACKAGE_INVENTORY"
+
+
+def test_explicit_empty_id_set_does_not_fall_back_to_inventory_or_format(tmp_path):
+    result = validate_workbook_content(_workbook(tmp_path, {}), known_bgc_ids=set())
+    assert result["status"] == "FAIL"
+    assert result["bgc_id_authority"] == "CALLER_SUPPLIED"
+
+
+def test_inventory_binding_identifies_considered_bytes_and_ambiguity(tmp_path):
+    import hashlib
+    path = _workbook(tmp_path, {})
+    inventory = path.parent / "EXAMPLE_2_inventory.csv"
+    digest = hashlib.sha256(inventory.read_bytes()).hexdigest()
+    result = validate_workbook_content(path)
+    assert result["inventory_binding"] == {"state": "LOADED", "file": inventory.name, "sha256": digest}
+    (path.parent / "other_2_inventory.csv").write_bytes(inventory.read_bytes())
+    result = validate_workbook_content(path)
+    assert result["status"] == "PASS"
+    assert result["bgc_id_authority"] == "FORMAT_ONLY"
+    assert result["inventory_binding"]["state"] == "AMBIGUOUS"
+
+
+def test_inventory_with_rows_outside_header_is_not_membership_authority(tmp_path):
+    path = _workbook(tmp_path, {})
+    inventory = path.parent / "EXAMPLE_2_inventory.csv"
+    inventory.write_text("BGC_ID,Contig\nBGC001,CTG_A,extra\n", encoding="utf-8")
+    result = validate_workbook_content(path)
+    assert result["bgc_id_authority"] == "FORMAT_ONLY"
+    assert result["inventory_binding"]["state"] == "ROW_SHAPE_INVALID"

@@ -17,6 +17,7 @@ from _console import emit  # noqa: E402
 
 import argparse
 import csv
+import fnmatch
 import glob
 import os
 from pathlib import Path
@@ -38,13 +39,15 @@ from mamey.workspace_root import workspace_root
 PATTERNS = (
     "strain_data/*/blastp_nr_*/*_nr_top10_*.csv",
     "strain_data/*/blastp_clustered_nr_*/*_clustered_nr_top10_*.csv",
-    # nr_rid_runner single-protein ClusteredNR lanes.  The suffix is the durable
-    # channel signal; lane names may change, but the runner owns this filename.
-    "Blastp RESULTS/_STRAINGAP_SINGLE_CLNR_*/results/**/*_blastp_top10_clustered.csv",
-    # nr_rid_runner single-protein full-nr lanes (RID_DATABASE=nr).  Same runner, so the
-    # suffix again owns the channel; these CSVs carry no channel column.
-    "Blastp RESULTS/_STRAINGAP_SINGLE_NR_*/results/**/*_blastp_top10.csv",
+    # nr_rid_runner lanes, whatever the lane is called.  The runner owns the file names, so
+    # the suffix is the durable channel signal: *_blastp_top10_clustered.csv is ClusteredNR
+    # and *_blastp_top10.csv is full nr (RID_DATABASE=nr).  These CSVs carry no channel
+    # column.  Matching only one lane family left every other lane's results out of a
+    # snapshot.
+    "Blastp RESULTS/_*/results/**/*_blastp_top10_clustered.csv",
+    "Blastp RESULTS/_*/results/**/*_blastp_top10.csv",
 )
+RUNNER_RESULTS = ("Blastp RESULTS",)
 EXCLUDE_STRAINS = {
     value.strip()
     for value in os.environ.get("SAPOTE_EXCLUDE_STRAINS", "").split(",")
@@ -65,13 +68,20 @@ def _allowed_channels(path: Path) -> set[str]:
     return {"nr", "ncbi_nr"}
 
 
+def _runner_result(path: Path) -> bool:
+    """True for a file under Blastp RESULTS/_<lane>/results/, where the runner writes its CSVs."""
+    parts = path.parts
+    for index, part in enumerate(parts[:-3]):
+        if part in RUNNER_RESULTS and parts[index + 1].startswith("_") and parts[index + 2] == "results":
+            return True
+    return False
+
+
 def _implied_channel(path: Path) -> tuple[str, str] | None:
     """Return suffix-owned channel metadata for runner CSVs that omit it."""
     if path.name.endswith("_blastp_top10_clustered.csv"):
         return "ncbi_clustered_nr", "nr_cluster_seq"
-    if path.name.endswith("_blastp_top10.csv") and any(
-        part.startswith("_STRAINGAP_SINGLE_NR_") for part in path.parts
-    ):
+    if path.name.endswith("_blastp_top10.csv") and _runner_result(path):
         return "ncbi_nr", "nr"
     return None
 
@@ -81,6 +91,14 @@ def _arguments(argv=None):
     parser.add_argument("--execute", action="store_true", help="Commit admitted rows atomically.")
     parser.add_argument("--root", help="Logical source root; defaults to the workspace-root contract.")
     parser.add_argument("--db", help="Existing BLASTP SQLite store; defaults below --root.")
+    parser.add_argument(
+        "--strain-glob",
+        action="append",
+        default=None,
+        help="Store only strains matching this fnmatch pattern (repeatable, for example "
+        "'<prefix>-*'). Without it every strain in the files is stored, so a store kept to "
+        "one cohort should pass its pattern.",
+    )
     parser.add_argument(
         "--source-workspace",
         help="Portable provenance label; mandatory with --execute (for example operator-import).",
@@ -125,6 +143,7 @@ def main(argv=None) -> int:
         files = sorted(set(files))
 
         added: defaultdict[str, int] = defaultdict(int)
+        out_of_scope: defaultdict[str, int] = defaultdict(int)
         newkeys: set[tuple[str, str, str, int | None, str]] = set()
         batch: list[tuple[object, ...]] = []
         previously_seen_files = 0
@@ -150,6 +169,9 @@ def main(argv=None) -> int:
             for row_number, row in enumerate(rows, start=2):
                 strain = (row.get("strain") or "").strip()
                 if strain in EXCLUDE_STRAINS:
+                    continue
+                if args.strain_glob and not any(fnmatch.fnmatchcase(strain, g) for g in args.strain_glob):
+                    out_of_scope[strain] += 1
                     continue
                 channel = (row.get("channel") or "").strip()
                 if not channel and implied:
@@ -196,7 +218,7 @@ def main(argv=None) -> int:
                     )
                 )
 
-        emit(f'rollup files found: {len(files)}  (previously seen sources rescanned: {previously_seen_files})  | unreadable: {unreadable}', f'NEW (strain,channel,gene,hit_rank,subject_acc) rows to add: {len(batch)}  across {len(added)} strains', sep="\n")
+        emit(f'rollup files found: {len(files)}  (previously seen sources rescanned: {previously_seen_files})  | unreadable: {unreadable}', f'NEW (strain,channel,gene,hit_rank,subject_acc) rows to add: {len(batch)}  across {len(added)} strains', *([f'left out by --strain-glob: {sum(out_of_scope.values())} rows across {len(out_of_scope)} strains'] if out_of_scope else []), sep="\n")
         for strain in sorted(added):
             emit(f"   {strain}: +{added[strain]}")
         if args.execute:

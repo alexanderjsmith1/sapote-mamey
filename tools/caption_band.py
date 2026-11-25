@@ -24,17 +24,19 @@ Needs Pillow (the `documents` extra); without it the tool prints why and exits 2
 from __future__ import annotations
 
 import argparse
+import hashlib
+from io import BytesIO
 import os as _os
-import re
 import shutil
 import sys as _sys
+import tempfile
 import textwrap
 from pathlib import Path
 
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from _console import emit  # noqa: E402
-from mamey.figure_policy import figure_text_violations  # noqa: E402
+from caption_guard import check_caption, flatten_md  # noqa: E402
 
 INK = (23, 33, 46)
 SUB = (84, 99, 122)
@@ -77,31 +79,10 @@ def load_font(image_font, size: int, bold: bool = True):
     return image_font.load_default()
 
 
-def flatten_md(md: str) -> list[str]:
-    """Markdown to plain band lines: keeps the words, drops heading marks, bold, italic, code and links."""
-    out: list[str] = []
-    for line in md.splitlines():
-        s = line.strip()
-        if not s:
-            if out and out[-1] != "":
-                out.append("")
-            continue
-        if s.startswith("#"):
-            s = s.lstrip("#").strip()
-        s = re.sub(r"\*\*(.+?)\*\*", r"\1", s)
-        s = re.sub(r"(?<![*\w])\*(?=\S)(.+?)(?<=\S)\*(?![*\w])", r"\1", s)   # *italic* (species names); a leading "* item" is left for the list rule
-        s = re.sub(r"`(.+?)`", r"\1", s)
-        s = re.sub(r"\[(.+?)\]\((.+?)\)", r"\1", s)
-        if s[:1] in "-*":
-            s = s[1:].strip()
-        out.append(s)
-    return [s for s in out if s] or ["(caption)"]
-
-
 def band_lines(caption_md: str) -> list[str]:
     """The exact lines that will be drawn, refused if any carries banned wording."""
     lines = flatten_md(caption_md)
-    found = figure_text_violations(lines)
+    found = [phrase for phrase, _ in check_caption(" ".join(lines), raises=False)]
     if found:
         raise CaptionBandRefusal(
             f"CAPTION_BAND_REFUSED: {sorted(set(f.lower() for f in found))} would be printed on the "
@@ -119,12 +100,15 @@ def add_band(plot_png, caption_md, outdir=None) -> Path:
     image_mod, draw_mod, font_mod = pil
     plot_png, caption_md = Path(plot_png), Path(caption_md)
     outdir = Path(outdir) if outdir else plot_png.parent
-    outdir.mkdir(parents=True, exist_ok=True)
+    try:
+        caption_bytes = caption_md.read_bytes()
+        lines_src = band_lines(caption_bytes.decode("utf-8"))
+    except (OSError, UnicodeError) as exc:
+        raise CaptionBandRefusal(f"CAPTION_UNREADABLE: {caption_md}: {exc}") from exc
 
-    md_text = caption_md.read_text(encoding="utf-8")
-    lines_src = band_lines(md_text)
-
-    img = image_mod.open(plot_png).convert("RGB")
+    plot_bytes = plot_png.read_bytes()
+    with image_mod.open(BytesIO(plot_bytes)) as source:
+        img = source.convert("RGB")
     width, height = img.size
     fs = max(18, round(width * 0.0150))
     fs_head = max(20, round(width * 0.0170))
@@ -155,16 +139,83 @@ def add_band(plot_png, caption_md, outdir=None) -> Path:
         draw.text((margin, y), text, font=font, fill=INK if i == 0 else SUB)
         y += line_h + (gap_head if i == 0 else 0)
 
-    stem = plot_png.stem.replace("_plot_only", "")
+    stem = plot_png.stem.removesuffix("_plot_only")
     out_png = outdir / f"{stem}_with_caption.png"
-    canvas.save(out_png, dpi=(300, 300))
-    canvas.save(outdir / f"{stem}_with_caption.pdf", "PDF", resolution=300)
-    from mamey.figure_stamp import stamp_file
-    for made in (out_png, outdir / f"{stem}_with_caption.pdf"):
-        stamp_file(made, "caption_band")
+    out_pdf = outdir / f"{stem}_with_caption.pdf"
     sidecar = outdir / f"{stem}_CAPTION.md"
-    if caption_md.resolve() != sidecar.resolve():
-        shutil.copyfile(caption_md, sidecar)
+    shared_caption = caption_md.resolve() == sidecar.resolve()
+
+    from mamey.figure_stamp import stamp_file
+
+    outdir.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=".caption-band-", dir=outdir))
+    destinations = [out_png, out_pdf]
+    if not shared_caption:
+        destinations.append(sidecar)
+    previous = {}
+    attempted = []
+    keep_stage = False
+
+    def check_shared_caption():
+        if not shared_caption:
+            return
+        try:
+            current_caption = caption_md.read_bytes()
+        except OSError:
+            current_caption = None
+        if current_caption != caption_bytes or caption_md.resolve() != sidecar.resolve():
+            raise CaptionBandRefusal(
+                f"CAPTION_CHANGED_DURING_RENDER: {caption_md}; rerun with the current caption"
+            )
+
+    try:
+        png = stage / out_png.name
+        pdf = stage / out_pdf.name
+        canvas.save(png, dpi=(300, 300))
+        canvas.save(pdf, "PDF", resolution=300)
+        plot_sha = hashlib.sha256(plot_bytes).hexdigest()
+        caption_sha = hashlib.sha256(caption_bytes).hexdigest()
+        renderer = f"caption_band source_sha256={plot_sha} caption_sha256={caption_sha}"
+        for made in (png, pdf):
+            stamp_file(made, renderer)
+        if not shared_caption:
+            (stage / sidecar.name).write_bytes(caption_bytes)
+        for destination in destinations:
+            backup = stage / f"{destination.name}.previous"
+            if destination.is_symlink():
+                backup.symlink_to(_os.readlink(destination))
+            else:
+                try:
+                    _os.link(destination, backup)
+                except FileNotFoundError:
+                    continue
+            previous[destination] = backup
+        check_shared_caption()
+        for destination in destinations:
+            source = stage / destination.name
+            attempted.append((source, destination, source.stat()))
+            source.replace(destination)
+        check_shared_caption()
+    except (OSError, KeyboardInterrupt, CaptionBandRefusal) as error:
+        for source, destination, identity in reversed(attempted):
+            try:
+                if source.exists():
+                    continue
+                if not _os.path.samestat(identity, destination.lstat()):
+                    raise OSError("the destination changed after publication")
+                if destination in previous:
+                    previous[destination].replace(destination)
+                else:
+                    destination.unlink()
+            except (OSError, KeyboardInterrupt) as rollback_error:
+                keep_stage = True
+                error.add_note(f"Could not restore {destination}: {rollback_error}")
+        if keep_stage:
+            error.add_note(f"Caption band recovery files retained in {stage}")
+        raise
+    finally:
+        if not keep_stage:
+            shutil.rmtree(stage)
     emit(f"wrote {out_png.name} (+.pdf) and {sidecar.name}  [band {band_h}px on {width}x{height}]")
     return out_png
 

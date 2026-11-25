@@ -34,7 +34,8 @@ Usage:
   A note containing "DO NOT USE" is reported as an error.
   rules.tsv columns: level (error|warn), name, regex. Example: error<TAB>Unassigned label<TAB>\\bUnassigned\\b
 Writes RENDER_QC.md and RENDER_QC.tsv to --out (default: the first folder given).
-Exit 0 = no errors · 2 = errors (do not use those figures) · 1 = usage problem.
+Exit 0 = no failing gate · 1 = missing input or empty selection · 2 = invalid
+arguments, a refusal, missing required text coverage or errors unless --warn-only.
 """
 from __future__ import annotations
 
@@ -174,7 +175,11 @@ class Ocr:
         cache_dir.mkdir(parents=True, exist_ok=True)
         binp = cache_dir / "figure_ocr"
         if not binp.exists() or binp.stat().st_mtime < OCR_SRC.stat().st_mtime:
-            r = subprocess.run(["swiftc", "-O", str(OCR_SRC), "-o", str(binp)], capture_output=True, text=True)
+            try:
+                r = subprocess.run(["swiftc", "-O", str(OCR_SRC), "-o", str(binp)], capture_output=True, text=True)
+            except (OSError, UnicodeError) as exc:
+                self.reason = f"OCR build unavailable: {type(exc).__name__}"
+                return
             if r.returncode:
                 self.reason = f"OCR build failed: {r.stderr.strip()[:120]}"
                 return
@@ -182,12 +187,18 @@ class Ocr:
         if self.cache_file.exists():
             for line in self.cache_file.read_text(errors="ignore").splitlines():
                 k, sep, t = line.partition("\t")
-                if sep:
+                if sep and self.recognized([t]):
                     self.cache.setdefault(k, []).append(t)
+
+    @staticmethod
+    def recognized(lines: list[str]) -> list[str]:
+        if "<<unreadable>>" in lines:
+            return []
+        return [text for text in lines if text.strip() and text != "<<no text>>"]
 
     def read(self, pngs: dict[Path, str], admitted_bytes: dict[Path, bytes] | None = None) -> dict[Path, list[str] | None]:
         out: dict[Path, list[str] | None] = {}
-        todo = [p for p, h in pngs.items() if h not in self.cache]
+        todo = [p for p, h in pngs.items() if not self.recognized(self.cache.get(h, []))]
         # Small batches, cached as each finishes: an interrupted run resumes where it stopped.
         for i in range(0, len(todo) if self.bin else 0, 16):
             batch = todo[i:i + 16]
@@ -220,7 +231,11 @@ class Ocr:
                     execution_paths[path] = snapshot
                 else:
                     execution_paths[path] = path
-            res = subprocess.run([str(self.bin), *[str(execution_paths[p]) for p in batch]], capture_output=True, text=True)
+            try:
+                res = subprocess.run([str(self.bin), *[str(execution_paths[p]) for p in batch]], capture_output=True, text=True)
+            except (OSError, UnicodeError) as exc:
+                self.reason = f"OCR process unavailable: {type(exc).__name__}"
+                res = None
             for path, execution_path in execution_paths.items():
                 if execution_path != path:
                     try:
@@ -228,24 +243,28 @@ class Ocr:
                                      {"bytes": len(admitted_bytes[path]), "sha256": pngs[path]}, keep=False)
                     except (OSError, ValueError) as exc:
                         raise RenderPacketAdmissionRefusal(f"OCR snapshot changed during OCR: {exc}") from exc
+            if res is None:
+                continue
             by_path: dict[str, list[str]] = {}
             for line in res.stdout.splitlines():
-                p, _, t = line.partition("\t")
-                by_path.setdefault(p, []).append(t)
-            with open(self.cache_file, "a") as fh:
-                for p in batch:
-                    # An empty OCR response or a failed subprocess cannot certify text absence.
-                    lines = by_path.get(str(execution_paths[p]), [])
-                    if res.returncode or not lines:
-                        lines = ["<<unreadable>>"]
-                    self.cache[pngs[p]] = lines
-                    for t in lines:
-                        fh.write(f"{pngs[p]}\t{t.replace(chr(9), ' ')}\n")
+                path, sep, content = line.partition("\t")
+                if sep:
+                    by_path.setdefault(path, []).append(content)
+            new_evidence = {}
+            if not res.returncode:
+                for path in batch:
+                    lines = self.recognized(by_path.get(str(execution_paths[path]), []))
+                    if lines:
+                        new_evidence[pngs[path]] = lines
+            if new_evidence:
+                with self.cache_file.open("a", encoding="utf-8") as stream:
+                    for digest, lines in new_evidence.items():
+                        for content in lines:
+                            stream.write(f"{digest}\t{content.replace(chr(9), ' ')}\n")
+                self.cache.update(new_evidence)
             print(f"  OCR {min(i + 16, len(todo))}/{len(todo)}", file=sys.stderr)
-        for p, h in pngs.items():
-            lines = self.cache.get(h) if self.bin else None
-            recognized = [t for t in (lines or []) if t.strip() and t not in ("<<no text>>", "<<unreadable>>")]
-            out[p] = recognized if recognized and "<<unreadable>>" not in (lines or []) else None
+        for path, digest in pngs.items():
+            out[path] = (self.recognized(self.cache.get(digest, [])) or None) if self.bin else None
         return out
 
 
@@ -634,6 +653,8 @@ def run(paths: list[Path], out: Path, ocr_mode: str = "auto", bioassay: bool = F
     admit_qa_destination(out)
     rules = TEXT_RULES + load_extra_rules(extra_rules)
     units = read_manifest(manifest) if manifest else [(f, f, "", "") for f in find_figures(paths)]
+    if not units:
+        return []
     admissions = {i: {} for i in range(len(units))}
     packet_flags = {i: completed_packet_flags(source, expected_render_receipt_sha256, out, admission=admissions[i])
                     for i, (_, source, _, _) in enumerate(units)}
@@ -646,7 +667,6 @@ def run(paths: list[Path], out: Path, ocr_mode: str = "auto", bioassay: bool = F
     # A review PNG can occur in several manifest rows with different source,
     # hash or defect obligations. Keep row state separate; only OCR of the
     # identical review image is shared by path.
-    ocr = Ocr(ocr_mode, out / ".figure_qc_cache")
     texts: dict[int, list[str] | None] = {}
     need_ocr = {}
     bound_ocr_bytes = {}
@@ -685,7 +705,12 @@ def run(paths: list[Path], out: Path, ocr_mode: str = "auto", bioassay: bool = F
             need_ocr[f] = review_hash
             if packet is not None:
                 bound_ocr_bytes[f] = review_buffers[index]
-    ocr_texts = ocr.read(need_ocr, admitted_bytes=bound_ocr_bytes) if bound_ocr_bytes else ocr.read(need_ocr)
+    ocr_texts = {}
+    ocr_reason = "no readable PNG was available for OCR"
+    if need_ocr:
+        ocr = Ocr(ocr_mode, out / ".figure_qc_cache")
+        ocr_texts = ocr.read(need_ocr, admitted_bytes=bound_ocr_bytes) if bound_ocr_bytes else ocr.read(need_ocr)
+        ocr_reason = ocr.reason or "OCR returned nothing"
 
     results = []
     for index, (f, source, note, expected) in enumerate(units):
@@ -698,7 +723,7 @@ def run(paths: list[Path], out: Path, ocr_mode: str = "auto", bioassay: bool = F
             flags.append(("error", "defect logged: " + note.split("DO NOT USE", 1)[1].strip(" :.")[:160]))
         lines = texts[index] if texts[index] is not None else ocr_texts.get(f)
         if lines is None:
-            flags.append(("not_checked", f"figure text not checked: no SVG next to it, {ocr.reason or 'OCR returned nothing'}"))
+            flags.append(("not_checked", f"figure text not checked: no usable SVG text, {ocr_reason}"))
         else:
             flags += check_text(lines, rules)
         packet = packets.get(index)

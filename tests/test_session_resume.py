@@ -117,3 +117,37 @@ def test_resume_quality_notes_flags_shallow(tmp_path):
     notes_bgcs = [bgc for bgc, _ in result.get('quality_notes', [])] if 'quality_notes' in result else []
     # The markdown should mention SHALLOW
     assert 'SHALLOW' in result['markdown'], result['markdown'][:400]  # v9.7.412: `or True` made this vacuous
+
+
+
+@pytest.mark.parametrize("case,state", [
+    ("ambiguous", "AMBIGUOUS_TRIAGE_BOARDS"),
+    ("missing", "TRIAGE_BOARD_MISSING"),
+    ("unreadable", "TRIAGE_BOARD_UNREADABLE"),
+    ("empty", "TRIAGE_BOARD_EMPTY"),
+    ("repeated", "TRIAGE_BOARD_REPEATED_ALIASES"),
+    ("malformed", "TRIAGE_BOARD_INVALID_ROWS"),
+])
+def test_resume_withholds_progress_and_ranked_override_when_board_is_unresolved(tmp_path, case, state):
+    from mamey.session_resume import build_resume
+
+    pkg = _make_pkg(tmp_path)
+    board = pkg / "AS-XXX_4_triage_board.csv"
+    if case == "ambiguous":
+        (pkg / "SECOND_4_triage_board.csv").write_bytes(board.read_bytes())
+    elif case == "missing":
+        board.rename(pkg / "retained-fixture.csv")
+    elif case == "unreadable":
+        board.write_bytes(b"\xff")
+    elif case == "empty":
+        board.write_text("BGC_ID,AB_score\n")
+    elif case == "repeated":
+        board.write_text("BGC_ID,AB_score\nBGC001,1\nBGC001,2\n")
+    else:
+        board.write_text("BGC_ID,AB_score\nBGC001,1\n,2,extra\n")
+
+    result = build_resume(pkg, ranked="BGC003")
+    assert result["triage_board"]["state"] == state
+    assert not result["next_up"] and not result["bgc_table"] and not result["top_ab"]
+    assert "Mode B progress:** on hold" in result["markdown"]
+    assert "All BGCs complete" not in result["markdown"]

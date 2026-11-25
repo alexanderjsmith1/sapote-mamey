@@ -1,12 +1,13 @@
 """Bounded shell analysis only; command payloads are never executed."""
-import json,os,subprocess
+import json,os,subprocess,sys
 from pathlib import Path
+from shlex import quote
 import pytest
 ROOT=Path(os.environ.get('SAPOTE_DEEP_TARGET',str(Path(__file__).resolve().parents[1])))
 OUT='/etc/ssl'
 
 def denied(command,project,variables=None):
- p=subprocess.run(['python3',str(ROOT/'hooks/block_out_of_bounds_writes.py')],input=json.dumps({'tool_name':'Bash','cwd':str(project),'tool_input':{'command':command}}),text=True,capture_output=True,env={**os.environ,'SAPOTE_WORKSPACE_ROOT':str(project),'CLAUDE_PROJECT_DIR':str(project),**(variables or {})})
+ p=subprocess.run([sys.executable,str(ROOT/'hooks/block_out_of_bounds_writes.py')],input=json.dumps({'tool_name':'Bash','cwd':str(project),'tool_input':{'command':command}}),text=True,capture_output=True,env={**os.environ,'SAPOTE_WORKSPACE_ROOT':str(project),'CLAUDE_PROJECT_DIR':str(project),**(variables or {})})
  assert p.returncode==0,p.stderr
  return bool(p.stdout.strip()) and json.loads(p.stdout)['hookSpecificOutput']['permissionDecision']=='deny'
 
@@ -34,7 +35,7 @@ def denied(command,project,variables=None):
 ])
 def test_structured_outside_or_unresolved_writes_are_held(command,tmp_path):
  (tmp_path/'sub').mkdir()
- assert denied(command.format(out=OUT,project=str(tmp_path)),tmp_path)
+ assert denied(command.format(out=OUT,project=quote(str(tmp_path))),tmp_path)
 
 @pytest.mark.parametrize('command',[
  'if true; then touch local; else touch other; fi',
@@ -60,7 +61,7 @@ def test_structured_outside_or_unresolved_writes_are_held(command,tmp_path):
 ])
 def test_local_unreachable_unused_and_scoped_controls(command,tmp_path):
  (tmp_path/'sub').mkdir()
- assert not denied(command.format(out=OUT,project=str(tmp_path)),tmp_path)
+ assert not denied(command.format(out=OUT,project=quote(str(tmp_path))),tmp_path)
 
 @pytest.mark.parametrize('command',[
  'DEST={project}; for X; do touch "$DEST/x"; DEST={out}; done',
@@ -71,7 +72,7 @@ def test_local_unreachable_unused_and_scoped_controls(command,tmp_path):
  'shopt -s lastpipe; echo x | cd {out}; touch x',
 ])
 def test_later_iterations_and_opaque_state_changes_are_held(command,tmp_path):
- assert denied(command.format(project=str(tmp_path),out=OUT),tmp_path)
+ assert denied(command.format(project=quote(str(tmp_path)),out=OUT),tmp_path)
 
 @pytest.mark.parametrize('command',[
  'eval "echo harmless"',
@@ -82,7 +83,7 @@ def test_later_iterations_and_opaque_state_changes_are_held(command,tmp_path):
  'DEST={project}; f() {{ local -a DEST; }}; f; touch "$DEST/x"',
 ])
 def test_state_mutation_read_only_and_scope_controls(command,tmp_path):
- assert not denied(command.format(project=str(tmp_path),out=OUT),tmp_path)
+ assert not denied(command.format(project=quote(str(tmp_path)),out=OUT),tmp_path)
 
 @pytest.mark.parametrize('command',[
  'f() {{ cd {out}; }}; f | cat; touch local',
@@ -123,7 +124,7 @@ def test_bound_startup_local_inheritance_control(tmp_path):
  'DEST={project}; f() {{ local DEST={project}; DEST+=/sub; }}; f; touch "$DEST/x"',
 ])
 def test_repeated_local_listing_and_local_append_restore_controls(tmp_path,command):
- assert not denied(command.format(project=str(tmp_path),out=OUT),tmp_path)
+ assert not denied(command.format(project=quote(str(tmp_path)),out=OUT),tmp_path)
 
 def test_disabled_local_inheritance_and_combined_global_flags(tmp_path):
  assert denied(f'DEST="{tmp_path}"; shopt -s localvar_inherit; shopt -u localvar_inherit; f() {{ local DEST; touch "$DEST/x"; }}; f',tmp_path)

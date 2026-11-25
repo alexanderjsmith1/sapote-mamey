@@ -133,8 +133,13 @@ def test_explain(case, tmp_path):
                     'Limits: UNKNOWN. CLI budget: UNKNOWN. Main parse errors: UNKNOWN; skipped: UNKNOWN. '
                     'Receipt SHA-256: not yet serialized. '
                     'Selected extraction paths; not all-schema, upstream-search or biological completeness.')
+        # The unreadable short manifest leaves the status unknown in the corrupt-fallback case.
+        status_line = '  Status        : ' + ('unknown' if case == 'corrupt_fallback' else 'fixture') + '\n'
         reviewed = [
-            ('  Corrected BGCs: ?\n', '  Corrected BGCs: ?\n  ' + rre + '\n  ' + evidence + '\n  ' + policy + '\n'),
+            # explain reports saved validation and recovery separately, and says it ran no validation itself.
+            (status_line, status_line + '  Saved validation: not recorded\n  Saved recovery state: not recorded\n'
+             '  No validation was run by explain.\n'),
+            ('  Corrected BGCs: ?\n', '  Corrected BGCs: ?\n  ' + rre + '\n  ' + evidence + '\n'),
             ('\n  To start judgment: upload manifest.json to Claude and type:\n'
              '    "Run full Sapote analysis on SYNTH"\n',
              '\n  ' + policy + ' Review the package locally. For Sapote judgment, use the validated '
@@ -152,7 +157,7 @@ def test_explain(case, tmp_path):
                     SimpleNamespace(package_dir=str(package)), reviewed=reviewed)
     if case != 'missing':
         assert output[0] == 0
-        assert output[1].count(policy) == 2
+        assert output[1].count(policy) == 1
         assert output[1].count(rre) == output[1].count(evidence) == 1
         assert 'upload manifest.json' not in output[1]
         if case in {'full', 'issues'}:

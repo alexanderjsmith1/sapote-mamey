@@ -44,7 +44,25 @@ if str(_TOOLS) not in sys.path:
 # machine-readable overall PASS/FAIL/WARN status downstream automation reads. Route every write
 # in this module through the same crash-safe tmp+os.replace helpers already used for the
 # analogous per-strain workbook/roster writes elsewhere in mamey/ this cut.
-from _wbio import atomic_write_text, atomic_open
+# 9.7.466: an installed wheel ships mamey/ only (pyproject include = ["mamey*"]), so tools/ and these helpers are
+# not there. The import used to fail when `mamey seal-package` loaded this module. The command now refuses with
+# a clear reason; from the source bundle nothing changes.
+try:
+    from _wbio import atomic_write_text, atomic_open
+except ImportError:
+    atomic_write_text = atomic_open = None
+
+
+class SealPackageNeedsSourceBundle(RuntimeError):
+    """seal-package was run where the bundle's tools/ folder is not available, as in an installed wheel."""
+
+
+def _require_source_bundle() -> None:
+    if atomic_write_text is None or not _TOOLS.is_dir():
+        raise SealPackageNeedsSourceBundle(
+            "seal-package needs the source bundle: its write helpers, claim-safety linter and locator check "
+            f"are in tools/, which an installed wheel does not ship (looked for {_TOOLS}). "
+            "Run it from the bundle root: python mamey_run.py seal-package <package>")
 
 
 @dataclass
@@ -58,21 +76,20 @@ class GateResult:
 
 def _triage_rows(package_dir: Path) -> tuple[dict[str, dict], str | None]:
     """Map BGC_ID to triage rows and distinguish absence from load failure."""
+    from .triage_selection import AmbiguousTriageBoards, select_triage_board
+
     rows = {}
-    boards = sorted(package_dir.glob("*_4_triage_board.csv"))
-    if not boards:
-        return rows, None
-    if len(boards) > 1:
-        # v9.7.463: the first board in sort order used to be read silently. Two boards means two
-        # runs (or a stray copy) in one package; which one the cards came from cannot be told.
-        return rows, ("AMBIGUOUS_TRIAGE_BOARDS: " + ", ".join(b.name for b in boards)
-                      + " -- keep exactly one board in the package")
     try:
-        with open(boards[0], newline="", encoding="utf-8") as f:
+        board = select_triage_board(package_dir)
+        if board is None:
+            return rows, None
+        with board.open(newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
                 bid = (row.get("BGC_ID") or "").strip()
                 if bid:
                     rows[bid] = dict(row)
+    except AmbiguousTriageBoards as exc:
+        return rows, str(exc)
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
         return rows, f"{type(exc).__name__}: {exc}"
     return rows, None
@@ -118,18 +135,29 @@ def _gate_package_validate(package_dir: Path) -> GateResult:
 
 def _gate_workbook(package_dir: Path) -> GateResult:
     try:
-        from mamey.validate import validate_workbook_content
-        xlsx = sorted(package_dir.glob("*_5_workbook.xlsx"))
-        if not xlsx:
-            return GateResult("workbook_content", "SKIP", False, detail="no workbook")
-        res = validate_workbook_content(xlsx[0])
+        from mamey.validate import validate_package_workbook
+        res = validate_package_workbook(package_dir)
+        status = res["status"]
+        if status == "SKIP":
+            return GateResult("workbook_content", "SKIP", False, detail=res["reason"])
+        if status == "FAIL_WORKBOOK_AMBIGUOUS":
+            detail = f"{status}: " + ", ".join(res["candidates"])
+            return GateResult("workbook_content", "FAIL", True, detail=detail,
+                              findings=[{"bgc": "", "severity": "FAIL", "detail": detail}])
         findings = [{"bgc": "", "severity": "FAIL", "detail": f"{name}: {d['status']}"}
                     for name, d in res.get("sheets", {}).items()
                     if d["status"] != "PASS"]
-        return GateResult("workbook_content", res["status"], True,
-                          findings=findings, detail=res["status"])
-    except Exception as e:
-        return GateResult("workbook_content", "FAIL", True, detail=f"error: {e}")
+        authority = res.get("bgc_id_authority")
+        detail = status
+        if authority:
+            state = res.get("inventory_binding", {}).get("state", "UNAVAILABLE")
+            detail = f"{status}; workbook ID authority {authority} (inventory {state})"
+        if status == "PASS" and authority == "FORMAT_ONLY":
+            findings.append({"bgc": "", "severity": "WARN", "detail": detail})
+            status = "WARN"
+        return GateResult("workbook_content", status, True, findings=findings, detail=detail)
+    except Exception as exc:
+        return GateResult("workbook_content", "FAIL", True, detail=f"error: {exc}")
 
 
 def _gate_mode_b_quality(package_dir: Path, triage: dict) -> GateResult:
@@ -447,6 +475,7 @@ def seal_package(package_dir: str | Path, strict: bool = False, advisory: bool =
     behavior for humans inspecting a work-in-progress package. ``strict=True`` is retained for
     back-compat and always enforces (it overrides ``advisory``).
     """
+    _require_source_bundle()
     pkg = Path(package_dir)
     from mamey.packaging import PackageContainmentError, _package_files_fail_closed
     try:
@@ -527,6 +556,7 @@ def seal_package(package_dir: str | Path, strict: bool = False, advisory: bool =
 
 def write_receipts(result: dict, out_dir: str | Path) -> dict[str, Path]:
     """Write DEBUG_RECEIPT.md, seal_status.json, seal_findings.csv into out_dir."""
+    _require_source_bundle()
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 

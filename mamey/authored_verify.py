@@ -543,6 +543,9 @@ def guard_deliverable_name(path: str | Path, *, bgc_context: dict | None = None,
 # --------------------------------------------------------------------------- CLI
 def verify_guide_command(args) -> int:
     ok, errors, warnings = verify_authored_guide(args.file, audience=getattr(args, "audience", "both"))
+    if Path(args.file).is_file():  # advisory: statements that an analysis was not done (never changes the exit code)
+        from .deferral_check import deferral_warnings
+        warnings = list(warnings) + deferral_warnings(Path(args.file).read_text(encoding="utf-8", errors="replace"))
     label = Path(args.file).name
     if ok:
         emit(f"[verify-guide] {label}: OK — authored ({len(warnings)} warning(s))")
@@ -833,6 +836,11 @@ def verify_modeb_command(args) -> int:
     if cov_gap:
         warns = warns + [{"severity": "WARN", "code": "COVERAGE_UNVERIFIED", "section": _evidence_section,
                           "message": cov_gap}]
+    # Advisory: statements that an analysis was not done without an allowed deferral class (never changes PASS/FAIL).
+    from .deferral_check import lint_text as _deferral_lint
+    warns = warns + [{"severity": "WARN", "code": "UNFORCED_DEFERRAL", "section": None,
+                      "message": f"para {f['paragraph']}: {f['reason']}: {f['sentence']}"}
+                     for f in _deferral_lint(md) if not f["ok"]]
     # FA4: optional interpretation layer (advisory WARN-severity; never changes PASS/FAIL).
     if getattr(args, "interp", False):
         from .modeb_interp_gate import interp_findings

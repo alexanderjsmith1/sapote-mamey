@@ -27,12 +27,17 @@ PRIVATE_HANDOFF_CLASS = "PRIVATE_PROJECT_HANDOFF_ONLY"
 _ABSOLUTE_LOCATOR = re.compile(r"^(?:/|\\\\|[A-Za-z]:[\\/]|~[\\/])")
 
 
-def _sha256(path: Path) -> str:
+def _stream_sha256(handle) -> str:
+    handle.seek(0)
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
+    for block in iter(lambda: handle.read(1024 * 1024), b""):
+        digest.update(block)
     return digest.hexdigest()
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as handle:
+        return _stream_sha256(handle)
 
 
 def _canonical(payload: dict[str, Any]) -> str:
@@ -316,7 +321,7 @@ def export_private_project_handoff(project_root: str | Path, output_zip: str | P
     manifest = {
         "schema": HANDOFF_SCHEMA,
         "handoff_class": PRIVATE_HANDOFF_CLASS,
-        "catalog_sha256": _sha256(catalog.path),
+        "catalog_sha256": records[0]["sha256"],
         "files": records,
         "claim_ceiling": catalog.claim_ceiling,
     }
@@ -328,11 +333,14 @@ def export_private_project_handoff(project_root: str | Path, output_zip: str | P
     tmp = Path(tmp_name)
     try:
         with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for path in files:
-                member = _relative(root, path)
+            for path, record in zip(files, records):
+                member = record["path"]
+                data = path.read_bytes()
+                if len(data) != record["bytes"] or hashlib.sha256(data).hexdigest() != record["sha256"]:
+                    raise ValueError(f"private handoff source changed while exporting: {member}")
                 info = zipfile.ZipInfo(member, date_time=(1980, 1, 1, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED
-                archive.writestr(info, path.read_bytes())
+                archive.writestr(info, data)
             info = zipfile.ZipInfo("handoff_manifest.json", date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
@@ -347,7 +355,9 @@ def export_private_project_handoff(project_root: str | Path, output_zip: str | P
     return output
 
 
-def import_private_project_handoff(input_zip: str | Path, project_root: str | Path) -> dict[str, Any]:
+def import_private_project_handoff(
+    input_zip: str | Path, project_root: str | Path, *, expected_sha256: str | None = None,
+) -> dict[str, Any]:
     """Import a private handoff only after path and hash verification.
 
     Import requires an empty destination.  This prevents accidental merging of
@@ -366,7 +376,10 @@ def import_private_project_handoff(input_zip: str | Path, project_root: str | Pa
     if root.exists() and any(root.iterdir()):
         raise ValueError("private handoff import requires an empty destination project root")
     created_parents: list[Path] = []
-    with zipfile.ZipFile(source) as archive:
+    with source.open("rb") as transfer, zipfile.ZipFile(transfer) as archive:
+        received_sha256 = _stream_sha256(transfer)
+        if expected_sha256 is not None and received_sha256 != expected_sha256.lower():
+            raise ValueError("private handoff archive SHA-256 does not match the expected digest")
         if archive.testzip() is not None:
             raise ValueError("private handoff archive fails its CRC check")
         names = archive.namelist()
@@ -419,6 +432,8 @@ def import_private_project_handoff(input_zip: str | Path, project_root: str | Pa
                 for key in ("config_sha256", "registry_sha256"):
                     if manifest["portfolio"].get(key) != getattr(current, key):
                         raise ValueError(f"imported portfolio binding hash mismatch: {key}")
+            if _stream_sha256(transfer) != received_sha256:
+                raise ValueError("private handoff archive changed during import")
             # Publish the whole verified tree in one rename. rename() refuses a
             # destination that is no longer empty, so nothing is merged into or
             # overwritten in a folder another writer filled meanwhile.
@@ -442,5 +457,5 @@ def import_private_project_handoff(input_zip: str | Path, project_root: str | Pa
                     except OSError:
                         break
     report = ProjectCatalog(root).verification_report()
-    report.update({"handoff_sha256": _sha256(source), "handoff_class": PRIVATE_HANDOFF_CLASS})
+    report.update({"handoff_sha256": received_sha256, "handoff_class": PRIVATE_HANDOFF_CLASS})
     return report

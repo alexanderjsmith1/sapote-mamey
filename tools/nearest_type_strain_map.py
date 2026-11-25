@@ -70,15 +70,22 @@ def text_colour(hex_colour,min_contrast=4.5):
     return '#%02x%02x%02x'%tuple(round(v*max(f,0)) for v in rgb)
 
 
-def draw(tree,anchors,counts,width=7.2,floor=8,tip_dots=False,row_in=.17):
+def draw(tree,anchors,counts,width=7.2,floor=8,tip_dots=False,row_in=.17,host_fixed=None):
     plt=print_setup(width,floor)
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
     from matplotlib.ticker import MaxNLocator
     tips=tree.get_terminals();hosts=sorted({host for tip,host in counts})
-    host_colors=[PALETTE[k] for k in (('gold','teal','coral','navy') if len(hosts)<=4 else ('gold','teal','coral','muted','navy'))]
-    if len(hosts)>len(host_colors):raise ValueError('HOST_PALETTE_LIMIT: at most five host labels')
-    palette=dict(zip(hosts,host_colors))
+    keys=('gold','teal','coral','navy') if len(hosts)<=4 else ('gold','teal','coral','muted','navy')
+    if len(hosts)>len(keys):raise ValueError('HOST_PALETTE_LIMIT: at most five host labels')
+    # --host-color NAME=KEY pins a host to a palette colour, so a colour follows its host when the host set changes;
+    # every other host takes the remaining colours in alphabetical order (with no pins: the original rule, unchanged)
+    fixed={h:k for h,k in (host_fixed or {}).items() if h in hosts}
+    bad=sorted(k for k in fixed.values() if k not in keys)
+    if bad:raise ValueError('HOST_COLOR_KEY: use one of '+', '.join(keys)+'; got '+', '.join(bad))
+    if len(set(fixed.values()))<len(fixed):raise ValueError('HOST_COLOR_DUPLICATE: two hosts pinned to one colour')
+    free=iter(k for k in keys if k not in fixed.values())
+    palette={h:PALETTE[fixed[h] if h in fixed else next(free)] for h in hosts}
     # layout in inches: one row per tip (0.17 in unless --row-height), then the axis labels, then the legends with only the rows they need
     fallback=raw_fallback(anchors)
     shown={}
@@ -134,13 +141,18 @@ def main(argv=None):
     p.add_argument('--palette-set',default='default');p.add_argument('--print-width',type=float,default=7.2);p.add_argument('--min-text-pt',type=float,default=8)
     p.add_argument('--row-height',type=float,default=.17,help='inches per tip row (default 0.17); at least 0.14 so 8 pt names do not touch')
     p.add_argument('--tip-dots',action='store_true',help='also draw a genus-coloured dot at each tip (off: the coloured name carries the genus)')
+    p.add_argument('--host-color',action='append',default=[],metavar='HOST=KEY',help='pin a host label to a palette colour (gold, teal, coral, navy or muted); repeatable; other hosts keep the alphabetical rule')
     a=p.parse_args(argv)
     if not .14<=a.row_height<=.4:raise ValueError('ROW_HEIGHT_RANGE: 0.14 to 0.4 in')
     output_preflight(a.out)
     tree,anchors,counts,n,present=load(a.tree,a.anchors,a.isolate_map,a.palette_set)
-    fig,bars,host_colors=draw(tree,anchors,counts,a.print_width,a.min_text_pt,a.tip_dots,a.row_height)
+    pins={}
+    for item in a.host_color:
+        if '=' not in item:raise ValueError('HOST_COLOR_FORMAT: HOST=KEY')
+        h,k=item.rsplit('=',1);pins[h]=k
+    fig,bars,host_colors=draw(tree,anchors,counts,a.print_width,a.min_text_pt,a.tip_dots,a.row_height,pins)
     info=dict(type_marker_source='supplied NCBI fromtype column' if present else 'column absent; no type markers',palette_set=a.palette_set,
-              isolate_rows=n,host_bar_sum=sum(r['isolates'] for r in bars),host_colors=host_colors,
+              isolate_rows=n,host_bar_sum=sum(r['isolates'] for r in bars),host_colors=host_colors,host_color_pins=pins,
               other_genera=getattr(fig,'_other_genera',[]),
               tree_action='supplied topology, root and branch lengths retained; no inference or nearest search',
               tip_labels=[dict(tip=k,name=v['deposited_organism_name'],type_marker=v['type_marker'],genus=v['genus'],color=v['color'],text_color=text_colour(v['color'])) for k,v in anchors.items()],

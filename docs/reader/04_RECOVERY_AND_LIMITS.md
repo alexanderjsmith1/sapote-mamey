@@ -126,6 +126,8 @@ The retry writes to `runs/retry/EXAMPLE/`, and `runs/EXAMPLE/` stays as it was. 
 `OPEN_ME_FIRST.html`, or the new `issue_log.md` if the page is missing, and compare its issues
 with the failed attempt. A separate output folder also keeps the earlier `HANDBACK.json`.
 
+For a single package, `resume` reports a hold when its triage board is missing, ambiguous, unreadable, empty, malformed or repeats aliases. Look at `triage_board.state` in JSON output. A hold leaves the progress and next-up lists empty, including when you supply a ranking. Inspect the triage source before continuing.
+
 For many ZIPs, use the [batch guide](../INTAKE_BATCH_AND_SMALL_N_DIRECTIVES.md). Its resume
 option skips an input only when the input bytes, code, options and package all match the
 saved receipt. It does not continue an interrupted run.

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mamey.stage2_overlay import build, sha256_file
+from mamey.stage2_overlay import build, sha256_file, verify_coverage_quarantine
 
 
 POLICY = {
@@ -272,53 +272,83 @@ class Stage2OverlayTests(unittest.TestCase):
             self.assertFalse(out.exists())
 
     def test_coverage_above_100_requires_explicit_hold_and_blank_usable_value(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            f = self.fixture(Path(tmp)); out = Path(tmp) / "out"
-            artifact = f["review"] / "children.tsv"
-            write_tsv(artifact, [{
-                "query": "q", "subject": "s", "pct_coverage": "120.6",
-                "usable_pct_coverage": "120.6", "coverage_state": "OBSERVED",
-            }])
-            with f["target"].open() as handle:
-                targets = list(csv.DictReader(handle, delimiter="\t"))
-            targets[0]["artifact_sha256"] = sha256_file(artifact); write_tsv(f["target"], targets)
-            with f["manifest"].open() as handle:
-                manifest = list(csv.DictReader(handle, delimiter="\t"))
-            for row in manifest:
-                if row["path"] == "children.tsv":
-                    row["sha256"] = sha256_file(artifact); row["bytes"] = str(artifact.stat().st_size)
-            write_tsv(f["manifest"], manifest)
-            with self.assertRaisesRegex(ValueError, "Coverage above 100 is not quarantined"):
-                build(
-                    base_report_root=f["base"], target_ledger=f["target"],
-                    expected_target_sha256=sha256_file(f["target"]), review_root=f["review"],
-                    source_manifest=f["manifest"], expected_manifest_sha256=sha256_file(f["manifest"]),
-                    analysis_paths=[f["analysis"]], disposition_paths=[f["disposition"]], out_root=out,
-                    **POLICY, **self.preflight(f),
-                )
-            self.assertFalse(out.exists())
+        for coverage_field in ("pct_coverage", "source_pct_coverage"):
+            with self.subTest(coverage_field=coverage_field):
+                with tempfile.TemporaryDirectory() as tmp:
+                    f = self.fixture(Path(tmp)); out = Path(tmp) / "out"
+                    artifact = f["review"] / "children.tsv"
+                    write_tsv(artifact, [{
+                        "query": "q", "subject": "s", coverage_field: "120.6",
+                        "usable_pct_coverage": "120.6", "coverage_state": "OBSERVED",
+                    }])
+                    with f["target"].open() as handle:
+                        targets = list(csv.DictReader(handle, delimiter="\t"))
+                    targets[0]["artifact_sha256"] = sha256_file(artifact); write_tsv(f["target"], targets)
+                    with f["manifest"].open() as handle:
+                        manifest = list(csv.DictReader(handle, delimiter="\t"))
+                    for row in manifest:
+                        if row["path"] == "children.tsv":
+                            row["sha256"] = sha256_file(artifact); row["bytes"] = str(artifact.stat().st_size)
+                    write_tsv(f["manifest"], manifest)
+                    with self.assertRaisesRegex(ValueError, "Coverage above 100 is not quarantined"):
+                        build(
+                            base_report_root=f["base"], target_ledger=f["target"],
+                            expected_target_sha256=sha256_file(f["target"]), review_root=f["review"],
+                            source_manifest=f["manifest"], expected_manifest_sha256=sha256_file(f["manifest"]),
+                            analysis_paths=[f["analysis"]], disposition_paths=[f["disposition"]], out_root=out,
+                            **POLICY, **self.preflight(f),
+                        )
+                    self.assertFalse(out.exists())
 
     def test_usable_coverage_above_100_fails_even_when_raw_coverage_is_bounded(self):
+        cases = [
+            ({"pct_coverage": "99"}, "120", "Usable coverage above 100"),
+            ({"source_pct_coverage": "99"}, "120", "Usable coverage above 100"),
+            ({}, "120", "Usable coverage above 100"),
+            ({}, "nan", "Invalid usable_pct_coverage"),
+            ({}, "-1", "Invalid usable_pct_coverage"),
+        ]
+        for raw_row, usable, message in cases:
+            with self.subTest(raw=raw_row, usable=usable):
+                with tempfile.TemporaryDirectory() as tmp:
+                    f = self.fixture(Path(tmp)); out = Path(tmp) / "out"
+                    artifact = f["review"] / "children.tsv"
+                    write_tsv(artifact, [{
+                        "query": "q", "subject": "s", **raw_row,
+                        "usable_pct_coverage": usable, "coverage_state": "OBSERVED",
+                    }])
+                    with f["target"].open() as handle:
+                        targets = list(csv.DictReader(handle, delimiter="\t"))
+                    targets[0]["artifact_sha256"] = sha256_file(artifact); write_tsv(f["target"], targets)
+                    self.refresh_manifest_row(f, "children.tsv")
+                    with self.assertRaisesRegex(ValueError, message):
+                        build(
+                            base_report_root=f["base"], target_ledger=f["target"],
+                            expected_target_sha256=sha256_file(f["target"]), review_root=f["review"],
+                            source_manifest=f["manifest"], expected_manifest_sha256=sha256_file(f["manifest"]),
+                            analysis_paths=[f["analysis"]], disposition_paths=[f["disposition"]], out_root=out,
+                            **POLICY, **self.preflight(f),
+                        )
+                    self.assertFalse(out.exists())
+
+    def test_normalized_invalid_source_rows_need_a_hold_and_no_usable_value(self):
+        cases = [
+            ("NaN", "COVERAGE_UNPARSEABLE_HOLD"),
+            ("not recorded", "COVERAGE_UNPARSEABLE_HOLD"),
+            ("-5", "COVERAGE_NEGATIVE_INVALID"),
+            ("120", "SOURCE_GT100_HOLD_DENOMINATOR_OR_HSP_AGGREGATE_UNRESOLVED"),
+        ]
         with tempfile.TemporaryDirectory() as tmp:
-            f = self.fixture(Path(tmp)); out = Path(tmp) / "out"
-            artifact = f["review"] / "children.tsv"
-            write_tsv(artifact, [{
-                "query": "q", "subject": "s", "pct_coverage": "99",
-                "usable_pct_coverage": "120", "coverage_state": "OBSERVED",
-            }])
-            with f["target"].open() as handle:
-                targets = list(csv.DictReader(handle, delimiter="\t"))
-            targets[0]["artifact_sha256"] = sha256_file(artifact); write_tsv(f["target"], targets)
-            self.refresh_manifest_row(f, "children.tsv")
-            with self.assertRaisesRegex(ValueError, "Usable coverage above 100"):
-                build(
-                    base_report_root=f["base"], target_ledger=f["target"],
-                    expected_target_sha256=sha256_file(f["target"]), review_root=f["review"],
-                    source_manifest=f["manifest"], expected_manifest_sha256=sha256_file(f["manifest"]),
-                    analysis_paths=[f["analysis"]], disposition_paths=[f["disposition"]], out_root=out,
-                    **POLICY, **self.preflight(f),
-                )
-            self.assertFalse(out.exists())
+            artifact = Path(tmp) / "child.tsv"
+            for raw, hold in cases:
+                with self.subTest(raw=raw):
+                    row = {"source_pct_coverage": raw, "coverage_state": hold, "usable_pct_coverage": ""}
+                    write_tsv(artifact, [row])
+                    verify_coverage_quarantine(artifact)
+                    for changes in ({"coverage_state": "OBSERVED"}, {"usable_pct_coverage": "75"}):
+                        write_tsv(artifact, [dict(row, **changes)])
+                        with self.assertRaises(ValueError):
+                            verify_coverage_quarantine(artifact)
 
     def test_disposition_assembly_mismatch_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:

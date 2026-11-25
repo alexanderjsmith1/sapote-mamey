@@ -73,10 +73,10 @@ def test_codex_pack_green_70AD47_regression():
 def test_new_rule_always_matches_ground_truth_by_construction():
     """Property test: for both modules, the new rule can never pick the lower-contrast option,
     because it directly compares the two real outcomes rather than a threshold proxy."""
-    random.seed(20260901)
+    rng = random.Random(20260901)
     for _ in range(300):
         c = "#%02x%02x%02x" % (
-            random.randint(0, 255), random.randint(0, 255), random.randint(0, 255)
+            rng.randint(0, 255), rng.randint(0, 255), rng.randint(0, 255)
         )
         for contrast_fn, text_fn, dark in (
             (renderer_contrast_ratio, renderer_text_colour, _DARK_RENDERER),

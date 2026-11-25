@@ -33,12 +33,12 @@
 
 ## 2. Quality-gate triggers
 
-“Required behaviour” below is normative workflow advice. A ✅ beside a static document test or
+“Required behavior” below is normative workflow advice. A ✅ beside a static document test or
 contract does not establish a production runtime call. `tests/test_trigger_routing_handback_v97147.py`
 checks text/token presence, not whether the assistant presents files or launches a workflow.
 Keep the actual verifier exit/receipt and named profile separate from those historical checks.
 
-| Condition | Required behaviour | Status |
+| Condition | Required behavior | Status |
 |---|---|---|
 | Output claims a selected finished profile but lacks one of that profile’s required sections | Fail closed; mark NOT_FULL_MODEB | Profile-specific structure verifier; the legacy full30 contract is not the current default |
 | Gene table lacks strand column | Fail; require +/- or UNKNOWN_EXPLICIT | ✅ per contract doc |

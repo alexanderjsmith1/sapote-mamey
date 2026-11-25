@@ -84,8 +84,9 @@ def test_docs_expose_truncation_and_uncertainty():
     readme = (ROOT / 'README.md').read_text()
     guide = (ROOT / 'docs/OUTPUT_GUIDE.md').read_text()
     worked = (ROOT / 'docs/WORKED_EXAMPLES.md').read_text()
-    assert '1,360' in readme and '360 were not exported' in guide
-    assert 'later HIGH pairs are always kept' in readme
+    assert '1,360' in guide and '360 were not exported' in guide
+    assert 'Every HIGH pair beyond the first' in guide
+    assert 'rule-based categories, not probabilities' in readme
     assert 'zero denominator returns 0.0' in guide
     assert 'does not require tailoring genes' in guide
     assert 'does not assign a compound family' in guide

@@ -57,12 +57,12 @@ This page explains the columns you meet next.
 
 ### Row identity
 
-A region is named by **strain / full node-or-contig / region / BGC alias**. In the
-inventory CSV the columns are `Strain`, `Node_ID`, `antiSMASH_Region` and `BGC_ID`.
-`Node_ID` is the full contig name from the antiSMASH record, not a shortened number.
-In the workbook sheet `BGC_Inventory` the headers are `Node/contig ID` and
-`antiSMASH region` (the first two columns), `Assembly locator` (third) and `BGC` (fourth). Copy all four parts together. Match the row to exactly
-one inventory row and find the GenBank file named in `Source_GBK`. That is the region file, or for
+Use **strain / full contig / antiSMASH region / BGC alias** together. In the
+inventory CSV, copy `Strain`, `Contig`, `antiSMASH_Region` and `BGC_ID`.
+In the workbook's `BGC_Inventory` sheet, use `Strain`, `Contig`, `antiSMASH region`
+and `BGC`. The `Node_ID` column, displayed as `Node/contig ID` in the workbook, is
+the join key. Older packages can store a shortened value there. Match the identity
+to exactly one inventory row and find the GenBank file named in `Source_GBK`. That is the region file, or for
 a whole-record input, the record file that held the region.
 
 ### Scores and labels
@@ -82,7 +82,7 @@ antiSMASH's comparison against characterized clusters in the MIBiG database.
 
 | Value | What it means for you |
 |---|---|
-| `KNOWNCLUSTERBLAST_OBSERVED` | A KnownClusterBlast file had hits. The reference columns are filled from it. |
+| `KNOWNCLUSTERBLAST_OBSERVED` | A KnownClusterBlast file had hits. Read the reference columns alongside the assigned source and parse state. |
 | `KNOWNCLUSTERBLAST_NO_HITS_UNVALIDATED` | The KnownClusterBlast file was present and had no hits. The reference columns stay empty. This is not a validated negative. It does not show that no similar cluster exists. |
 | `CLUSTERBLAST_FALLBACK_OBSERVED` | No qualifying KnownClusterBlast record was assigned; accepted ClusterBlast or SubClusterBlast records supplied fallback evidence. These are not curated MIBiG comparisons. Check the named source by hand. |
 | `UNKNOWN_KCB` | No qualifying region-level record was assigned. The source may be missing, unreadable, unsupported or unbound; inspect file and parse states. This is missing evidence, not a low similarity. |
@@ -96,7 +96,8 @@ conflicting source, missing TXT cross-check or different rank-1 comparators can
 leave it blank. The package turns the percent into a band: high at 70 or
 above, moderate at 40 or above, low above 0, and `none` for exactly 0. A blank, or a
 value outside 0 to 100, gives `unresolved`. The band appears in `EXAMPLE_verdicts.json` and in
-the analysis-forward worklist. The bands are coarse on purpose. A high band is similarity, not compound identity.
+the optional terse board in the analysis-forward worklist. Use the recorded
+similarity percent and source evidence to explain the band. A high band only describes similarity.
 `KCB_score` is a different number, the cumulative BLAST score, and it is not a percent.
 
 ### Why a region may be missing from the lead list
@@ -109,8 +110,8 @@ Three triage-board columns can withhold a region from the lead list:
 - `Mobile_element_flag`: the region looks like a mobile genetic element.
 
 The lead filter withholds a region when one of these cells holds a real flag. An empty cell, `NO`, `N`, `FALSE`, `0` and
-`NONE` (any case) are not flags. Anything else is. Excluded rows stay in the triage
-board; they are only left out of lead lists.
+`NONE` (any case) are not flags. Anything else is. Excluded rows stay in the triage board. The default `list-bgcs` display hides
+them. Use `--include-dropped` to display them.
 
 ## Counts, boundaries and assembly are different things
 
@@ -171,11 +172,12 @@ For a fresh validation, follow [Read one saved package](reader/03_READ_RESULTS.m
 
 ## The analysis-forward worklist
 
-`EXAMPLE_ANALYSIS_FORWARD.md` lists the leads to judge first, ordered by lead tier. It
-marks its status `COMPLETE` when the manifest has top-target or wet-lab-priority entries,
-and `PENDING` otherwise. Its JSON sidecar, `EXAMPLE_analysis_forward.json`, always writes
-`mode_b_complete` as 0. Neither tells you that a card was written. Use the cards
-themselves and their checks for that.
+`EXAMPLE_ANALYSIS_FORWARD.md` offers a review worklist ordered by lead tier when
+the manifest has no saved priority entries. The JSON sidecar records whether
+priority entries exist and reports card completion as `NOT_CHECKED`. Its legacy
+`mode_b_complete` field is fixed at 0. Older packages may also say `COMPLETE` when
+the manifest contains priority entries. Use the cards and their review records to
+determine how much interpretation is complete.
 
 <a id="quick-list-selection-and-full-inventory"></a>
 

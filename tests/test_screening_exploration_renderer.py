@@ -75,7 +75,7 @@ def test_bounded_scoring_retains_raw_values(rscript,tmp_path):
 
 
 def test_standalone_theme_and_relocation(rscript, tmp_path):
-    import sys, zipfile
+    import hashlib, json, sys, zipfile
     src=tmp_path/'input tables';out=tmp_path/'preview'
     write(src,'overlap.csv',['category','count','total'],[['Both',2,10],['First',1,10],['Second',2,10],['Neither',4,10],['Untested',1,10]])
     result=invoke(rscript,src,out)
@@ -90,6 +90,66 @@ def test_standalone_theme_and_relocation(rscript, tmp_path):
     assert (packet/'sapote_figure_theme.R').read_bytes()==SCRIPT.with_name('sapote_figure_theme.R').read_bytes()
     relocated=tmp_path/'different location'
     with zipfile.ZipFile(packet.with_suffix('.zip')) as z:z.extractall(relocated)
-    result=subprocess.run([rscript,str(relocated/packet.name/'reproduce.R')],cwd=tmp_path,capture_output=True,text=True)
+    from os import environ
+
+    environment = dict(environ, SAPOTE_STAMP_SCRIPT=str(tmp_path / 'absent.py'))
+    result=subprocess.run([rscript,str(relocated/packet.name/'reproduce.R')],cwd=tmp_path,
+                          capture_output=True,text=True,env=environment)
     assert result.returncode==0,result.stderr
-    assert (relocated/packet.name/'reproduced/01_screening_overlap.png').read_bytes()==(out/'01_screening_overlap.png').read_bytes()
+    reproduced = relocated / packet.name / 'reproduced'
+    assert (reproduced / '01_screening_overlap.png').read_bytes() == (out / '01_screening_overlap.png').read_bytes()
+    for folder in (out, reproduced):
+        assert b'Software\0Sapote-Mamey render_screening_exploration.R' in (folder / '01_screening_overlap.png').read_bytes()
+        assert b'/Creator (Sapote-Mamey render_screening_exploration.R)' in (folder / '01_screening_overlap.pdf').read_bytes()
+    assert not list((relocated / packet.name).rglob('*.pyc'))
+
+
+    verified = tmp_path / 'verified packet'
+    verify_command = command[:-1] + [str(verified), '--verify-reproduction']
+    result = subprocess.run(verify_command, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    check = verified / 'REPRODUCTION_CHECK.json'
+    receipt = json.loads(check.read_text())
+    assert set(receipt['comparisons']) == {'01_screening_overlap.png', '01_screening_overlap.pdf', 'CAPTION.txt'}
+    manifest = json.loads((verified / 'MANIFEST.json').read_text())
+    digest = hashlib.sha256(check.read_bytes()).hexdigest()
+    assert [entry['sha256'] for entry in manifest if entry['path'] == check.name] == [digest]
+    assert not (verified / 'reproduced').exists()
+    with zipfile.ZipFile(verified.with_suffix('.zip')) as archive:
+        assert archive.testzip() is None
+        assert archive.read(f'{verified.name}/{check.name}') == check.read_bytes()
+
+    write(src, 'overlap.csv', ['category', 'count', 'total'], [['Changed', 10, 10]])
+    rejected = tmp_path / 'rejected packet'
+    verify_command[-2] = str(rejected)
+    result = subprocess.run(verify_command, capture_output=True, text=True)
+    assert result.returncode != 0 and 'Reproduction differs for 01_screening_overlap.png' in result.stderr
+    assert not rejected.exists() and not rejected.with_suffix('.zip').exists()
+
+
+@pytest.mark.parametrize("fault", ["archive_exists", "directory_replace_fails"])
+def test_verified_publication_preserves_destination_and_rolls_back(tmp_path, monkeypatch, fault):
+    import runpy
+
+    publish = runpy.run_path(str(SCRIPT.with_name("package_screening_figure.py")))["publish_verified_packet"]
+    staged = tmp_path / "stage" / "verified"
+    staged.mkdir(parents=True)
+    staged.with_suffix(".zip").write_bytes(b"staged archive")
+    out = tmp_path / "verified"
+    archive = out.with_suffix(".zip")
+    if fault == "archive_exists":
+        archive.write_bytes(b"earlier archive")
+    else:
+        def fail_replace(self, target):
+            assert self == staged and target == out
+            raise OSError("simulated directory publication failure")
+
+        monkeypatch.setattr(Path, "replace", fail_replace)
+    with pytest.raises(OSError):
+        publish(staged, out)
+    assert not out.exists()
+    if fault == "archive_exists":
+        assert archive.read_bytes() == b"earlier archive"
+    else:
+        assert not archive.exists()
+    assert staged.with_suffix(".zip").read_bytes() == b"staged archive"

@@ -4,7 +4,7 @@
 # CODE/SID-tier content produced by tools/make_public_tier.sh. The hook catches the case where a
 # private ID slips into a tracked file anyway.
 #
-# v9.7.353 (AMBER_PREPUSH_POLICY): aligned to the v9.7.236 PI decision (2026-07-06, Hymenoptera
+# v9.7.353: aligned to the v9.7.236 PI decision (2026-07-06, Hymenoptera
 # cohort PUBLIC; AS_SCRUB=0). The AS- series is PUBLIC by default, so this hook NO LONGER blocks
 # AS-#### IDs (the old `AS-[0-9]{2,}` regex false-positived on now-public AS IDs and would block
 # every legitimate push). Only genuinely-private prefixes fail safe to PRIVATE and are blocked here,

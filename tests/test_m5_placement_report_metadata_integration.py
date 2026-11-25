@@ -152,6 +152,8 @@ def _run_report(tmp_path, monkeypatch, args, *, real_r=None):
         _fake_r_outputs(child, argv[-1])
         return SimpleNamespace(returncode=0)
     monkeypatch.setattr(subprocess, "run", dispatch)
+    if not real_r:
+        monkeypatch.setattr(native, "_stamp_strip_images", lambda artifacts, renderer: None)
     result = native.cmd_report(args)
     return result, calls
 
@@ -292,3 +294,15 @@ def test_explicit_real_r_full_report_preserves_reviewed_non_nr_type_and_nr_unkno
     result, calls = _run_report(tmp_path, monkeypatch, args, real_r=executable)
     assert result==0
     _assert_full_report(report, sources, proof, before, calls, real_r=True)
+    from tools.check_figure_provenance import stamp
+
+    attempt = json.loads((report / "color_strips" / "Genus" / "STRIP_ATTEMPT.json").read_text())
+    for variant in attempt["variants"]:
+        images = [item for item in variant["artifacts"] if Path(item["path"]).suffix in {".png", ".pdf"}]
+        assert {Path(item["path"]).suffix for item in images} == {".png", ".pdf"}
+        for item in images:
+            path = Path(item["path"])
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == item["sha256"]
+            verdict, evidence = stamp(path)
+            assert verdict == "PASS"
+            assert "Sapote-Mamey render_placement_COLOR_STRIPS.R" in evidence

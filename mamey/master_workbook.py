@@ -309,7 +309,7 @@ def _b2_product_class_counts(products) -> dict[str, int]:
     product total. Bucketing non-canonical products into ``other`` restores the invariant:
     the row's product-class columns sum to the strain's total product count.
 
-    BC2_399 fix: the canonical-membership check (`cls in canon`) was case-sensitive, but the
+    Prior fix: the canonical-membership check (`cls in canon`) was case-sensitive, but the
     frozen B2 header names several classes in uppercase ("NRPS", "T1PKS", "T2PKS", "T3PKS",
     "NRPS-like", "NRP-metallophore", "NI-siderophore") while the real antiSMASH product tokens
     on `bgc.products` (the caller's actual input, confirmed against
@@ -821,7 +821,7 @@ def _update_class_matrix(wb: Workbook, strain_id: str,
         for p in bgc.products:
             product_counts[p.strip()] += 1
 
-    # BC2_399 fix: real antiSMASH product tokens on bgc.products are lowercase for several of
+    # Prior fix: real antiSMASH product tokens on bgc.products are lowercase for several of
     # ALL_AS_CLASSES's own curated entries ("NRPS", "T1PKS", "T2PKS", "T3PKS", "NRPS-like",
     # "NRP-metallophore", "NI-siderophore", ...), confirmed against
     # mamey/class_architecture.py::_REAL_CLASSES and this round's mamey/cnbu.py /
@@ -1120,7 +1120,7 @@ def update_master_workbook(run: MameyRun, master_path: str | Path,
     When False, extra sheets (Priority_Leads, Lead_Board, DAPR/RGGMCI boards, etc.) are PRESERVED — a
     richer workbook is no longer silently gutted by a direct call. The CLI v1.2 guard remains as defence in depth.
     """
-    # AMBER_EXCLUSION_HARDENING (.353): refuse a hard-excluded strain at the source,
+    # Governed exclusions (.353): refuse a hard-excluded strain at the source,
     # before it can be appended to a governed cross-strain sheet (BGC_Master / class
     # matrix / DAPR AB+AF boards). SSOT: exclusions.governed_excluded() = {AS-XXX}.
     # AS-XXX is governed (decontam strain-of-record) and passes.

@@ -66,3 +66,37 @@ def test_real_bundle_corpus_present():
         pytest.skip("corpus purged (public tier)")
     s = ll.stats()
     assert s["records"] > 0 and s["corpus_present"]
+
+
+def test_mixed_rows_keep_valid_records_and_report_partial(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    p = tmp_path / "mixed.jsonl"
+    p.write_bytes(
+        b'{"pmid":"1","title":"Synthetic example"}\n'
+        b'[]\n'
+        b'{"pmid":"1","abstract":null}\n'
+        b'{"pmid":"2","queries":[null]}\n'
+        b'\xff\n'
+    )
+    monkeypatch.setattr(ll, "corpus_path", lambda: p)
+    assert ll.stats()["corpus_state"] == "PARTIAL"
+    assert ll.stats()["skipped_rows"] == 4
+    assert ll.lookup(1)["title"] == "Synthetic example"
+    assert ll.literature_command(SimpleNamespace(lit_cmd="search", query="absent")) == 0
+    output = capsys.readouterr().out
+    assert "PARTIAL" in output and "0 hit(s)" in output
+
+
+@pytest.mark.parametrize("payload,state", [(None, "MISSING"), (b"", "EMPTY"), (b"null\n", "NO_USABLE_ROWS")])
+def test_no_usable_corpus_search_is_marked_not_measured(tmp_path, monkeypatch, capsys, payload, state):
+    from types import SimpleNamespace
+
+    p = tmp_path / "corpus.jsonl"
+    if payload is not None:
+        p.write_bytes(payload)
+    monkeypatch.setattr(ll, "corpus_path", lambda: p)
+    assert ll.stats()["corpus_state"] == state
+    assert ll.literature_command(SimpleNamespace(lit_cmd="search", query="anything")) == 0
+    output = capsys.readouterr().out
+    assert f"NOT_MEASURED: literature corpus {state}" in output and "0 hit(s)" not in output

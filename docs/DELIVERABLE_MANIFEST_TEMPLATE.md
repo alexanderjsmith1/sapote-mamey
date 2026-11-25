@@ -10,7 +10,7 @@
 **Strain:** [STRAIN_ID] · **Extraction mode:** [gold] · **Suite-check mode:** [gold|standard|smoke] · **Bundle:** sapote-mamey-vX.Y.Z · **Date:** YYYY-MM-DD
 **BGC count:** [raw] raw / [corr] corrected · **Batches:** [n] (this manifest is cumulative across batches)
 
-This template records the selected full-run authoring suite, not extraction success alone. A current gold extraction can legitimately report JUDGMENT_PENDING. The legacy suite checker's `--mode` is its own check profile; accepting smoke/standard there does not mean those are supported current engine run modes. Preserve the selected Mode B contract and source identities.
+This template records the selected full-run authoring suite, not extraction success alone. A current gold extraction can legitimately report JUDGMENT_PENDING. The suite checker's `--mode` selects its text checks; accepting smoke/standard there does not mean those are supported current engine run modes. Preserve the selected Mode B contract and source identities.
 
 ## Deliverable suite (FULL_RUN_PROFILE §A — 13 items, ordered)
 | # | Deliverable | Status | Artifact (path) or Reason |
@@ -60,7 +60,7 @@ This template records the selected full-run authoring suite, not extraction succ
 
 ## What the suite checker proves
 
-Run `python tools/check_deliverable_suite.py --manifest PATH --mode gold --json` when checking this selected full-run suite. It parses numbered rows 1–13, rejects an item number that appears more than once, checks filled status/reason text and selected self-reported Section H fields. It does not open artifact paths unless `--artifact-root` is given, hash output bytes, bind an independent roster, verify scientific prose or validate the unnumbered packaging table. A nonempty fabricated filename can satisfy its textual path requirement.
+Run `python3 tools/check_deliverable_suite.py --manifest PATH --mode gold --json` when checking this selected full-run suite. It parses numbered rows 1–13, rejects an item number that appears more than once, checks filled status/reason text and selected self-reported Section H fields. It does not open artifact paths unless `--artifact-root` is given, hash output bytes, bind an independent roster, verify scientific prose or validate the unnumbered packaging table. A path can satisfy the text check before the file has been created. Use a comma or semicolon between multiple paths and put a path on both sides of each separator.
 
 The gold check requires the value to be exactly COMPLETE (JUDGMENT_PENDING and any other value fail). A gold strain with `Mode B cards written: 0/0` still passes that line; standing-constraint absence is also not independently rejected. Confirm those fields and all requested artifacts yourself rather than treating checker PASS as complete admission. Preserve failed, held, skipped and unknown states instead of declaring scientific completion to satisfy the text gate.
 

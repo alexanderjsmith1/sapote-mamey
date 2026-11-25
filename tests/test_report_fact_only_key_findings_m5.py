@@ -19,7 +19,8 @@ def row(score='0', **changes):
 def test_all_excluded_records_are_not_restored_as_leads(tmp_path,changes):
     write(tmp_path,[row('10',**changes)])
     text=_key_findings(tmp_path,{})
-    assert 'No BGCs are eligible' in text and 'sentinel-comparator' not in text
+    assert 'No rows are eligible for the lead summary. All records remain in the triage board.' in text
+    assert 'sentinel-comparator' not in text
     assert 'BGC001' not in text
     assert 'BGC001' in (tmp_path/'SYNTHETIC_4_triage_board.csv').read_text()
 

@@ -169,28 +169,43 @@ def cards_from_register(package_dir, *, diagnostics=None):
     if not isinstance(reg, dict):
         return unavailable("INVALID", register_path, "Judgment register must be a JSON object")
     complete, total = reg.get("complete_bgcs"), reg.get("total_bgcs")
-    if any(type(count) is not int or count < 0 for count in (complete, total)):
-        return unavailable("INVALID", register_path, "Judgment register needs nonnegative integer complete_bgcs and total_bgcs")
+    if any(type(count) is not int or count < 0 for count in (complete, total)) or complete > total:
+        return unavailable("INVALID", register_path,
+                           "Judgment register needs integer counts with 0 <= complete_bgcs <= total_bgcs")
     if diagnostics is not None:
         diagnostics.update(status="READ", path=register_path, error=None)
     return complete, total
 
 
 def raw_bgc_count(package):
-    man = os.path.join(package, "manifest.json")
-    if os.path.exists(man):
-        m = _read_json(man)
-        bc = m.get("bgc_counts") or {}
-        return bc.get("raw") or m.get("raw_bgcs") or len(m.get("bgcs", []))
-    return None
+    try:
+        manifest = _read_json(os.path.join(package, "manifest.json"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    counts = manifest.get("bgc_counts")
+    if isinstance(counts, dict) and "raw" in counts:
+        raw = counts["raw"]
+    elif "raw_bgcs" in manifest:
+        raw = manifest["raw_bgcs"]
+    elif isinstance(manifest.get("bgcs"), list):
+        raw = len(manifest["bgcs"])
+    else:
+        return None
+    return raw if type(raw) is int and raw >= 0 else None
 
-def suite_pass(manifest, mode, here):
+
+def suite_pass(manifest, mode, here, artifact_root=None):
     chk = os.path.join(here, "check_deliverable_suite.py")
     if not (manifest and os.path.exists(manifest) and os.path.exists(chk)):
         return None, "deliverable-suite check not run (manifest or checker absent)"
+    command = [sys.executable, chk, "--manifest", manifest, "--mode", mode, "--json"]
+    if artifact_root is not None:
+        command.extend(["--artifact-root", artifact_root])
     try:
         r = subprocess.run(
-            [sys.executable, chk, "--manifest", manifest, "--mode", mode, "--json"],
+            command,
             capture_output=True, text=True, timeout=SUITE_CHECK_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
@@ -217,6 +232,8 @@ def main():
                          "When supplied, the register's complete_bgcs is the canonical "
                          "card count (W9+, v9.7.151). Wins over --modeb if both given.")
     ap.add_argument("--manifest", default=None)
+    ap.add_argument("--artifact-root", default=None,
+                    help="Check COMPLETE paths as regular files under this directory.")
     ap.add_argument("--modeb", nargs="*", default=[],
                     help="Legacy file-glob flow. Counts cards by regex across the matched "
                          "files. The regex now handles legacy headings, W9 HTML headers, "
@@ -256,9 +273,14 @@ def main():
         # A successful explicit legacy fallback above still supplies its own count.
         card_source = "judgment_register_unavailable" if a.register else "none"
 
-    spass, sfind = suite_pass(a.manifest, a.mode, here)
+    artifact_root = os.path.realpath(a.artifact_root) if a.artifact_root is not None else None
+    spass, sfind = suite_pass(a.manifest, a.mode, here, artifact_root)
 
-    modeb_complete = (cards is not None and raw is not None and cards >= raw)
+    register_matches_package = (
+        register_total == raw if register_total is not None and raw is not None else None
+    )
+    modeb_complete = (cards is not None and raw is not None and cards >= raw
+                      and register_matches_package is not False)
     # v9.7.374 (audit lane): `(not gold or modeb_complete)` was dead — `modeb_complete` is
     # already required by the first AND operand, so by the time this third clause is evaluated
     # `modeb_complete` is always True, making `not gold or modeb_complete` always True too,
@@ -285,8 +307,10 @@ def main():
         "judgment_register_error": register_diagnostics["error"],
         "register_complete_bgcs": register_complete,
         "register_total_bgcs": register_total,
+        "register_total_matches_package_raw": register_matches_package,
         "modeb_complete": modeb_complete,
         "deliverable_suite_pass": spass,
+        "deliverable_suite_artifact_root": artifact_root,
         "deliverable_suite_findings": sfind if spass is not True else [],
         "gold_completeness": "COMPLETE" if complete else "JUDGMENT_PENDING",
     }

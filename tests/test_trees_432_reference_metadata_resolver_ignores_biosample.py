@@ -1,7 +1,10 @@
 """TREES_432_reference_metadata_resolver_ignores_biosample — the resolver consults the record's own
 linked BioSample after the nuccore SOURCE feature, records provenance per value, keeps INSDC
 null values verbatim, and gates the BioSample strain. No network: _http_get is routed to fixtures."""
+import json
+import re
 import sys
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -63,6 +66,11 @@ def _route(monkeypatch, table):
 
     def fake(url, timeout=30):
         calls.append(url)
+        # v9.7.466: a BioSample accession is first resolved to its UID with esearch [accn]. Unless a
+        # test routes esearch itself, answer as NCBI does for a SAMN accession (UID = its digits).
+        if "esearch.fcgi" in url and not any("esearch" in k for k in table):
+            acc = re.search(r"term=SAM[A-Z]+(\d+)\[accn\]", urllib.parse.unquote(url))
+            return json.dumps({"esearchresult": {"idlist": [str(int(acc.group(1)))] if acc else []}})
         for key, body in table.items():
             if key in url:
                 return body

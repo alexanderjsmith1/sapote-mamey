@@ -1107,7 +1107,7 @@ def figs_multi(S, order, OUT, *, f13_cohort_manifest=None,
     keep=["saccharide","PKS","T1PKS","T2PKS","T3PKS","transAT-PKS","NRPS","NRPS-like","NRP-metallophore",
           "NI-siderophore","RiPP","RiPP-like","RRE-containing","lanthipeptide-class-ii","lanthipeptide-class-iii",
           "terpene","halogenated","butyrolactone","ectoine","indole","fatty_acid","nucleoside","NAPAA","other"]
-    # BC2_399 fix (CORRECTED v2 — see PATCH_CARD.md "correction" section): `pc` is keyed by
+    # Corrected fix: `pc` is keyed by
     # the raw antiSMASH Products token as written to _2_inventory.csv, with no case
     # normalization applied by products_per_strain() above. This is HARDENING against a mixed-
     # case cohort (a board from an older/differently-configured antiSMASH run, or any future

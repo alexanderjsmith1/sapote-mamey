@@ -233,3 +233,33 @@ def test_figure_gate_skips_cleanly_with_no_figures(pkg):
     result = seal_package(pkg)
     fig = next(g for g in result["gates"] if g["name"] == "figure_references")
     assert fig["status"] == "PASS"
+
+
+
+def test_seal_workbook_refuses_ambiguity_before_loading_one(tmp_path, monkeypatch):
+    from mamey import validate
+    from mamey.seal_package import _gate_workbook
+
+    for name in ("A_5_workbook.xlsx", "B_5_workbook.xlsx"):
+        (tmp_path / name).touch()
+    calls = []
+    monkeypatch.setattr(validate, "validate_workbook_content",
+                        lambda path: (calls.append(path) or {"status": "PASS"}))
+    gate = _gate_workbook(tmp_path)
+    assert gate.status == "FAIL" and gate.blocking
+    assert "FAIL_WORKBOOK_AMBIGUOUS" in gate.detail
+    assert all(name in gate.detail for name in ("A_5_workbook.xlsx", "B_5_workbook.xlsx"))
+    assert calls == []
+
+
+def test_seal_workbook_reports_format_only_as_warning(tmp_path, monkeypatch):
+    from mamey import validate
+    from mamey.seal_package import _gate_workbook
+
+    (tmp_path / "A_5_workbook.xlsx").touch()
+    monkeypatch.setattr(validate, "validate_workbook_content", lambda path: {
+        "status": "PASS", "bgc_id_authority": "FORMAT_ONLY", "inventory_binding": {"state": "MISSING"},
+    })
+    gate = _gate_workbook(tmp_path)
+    assert gate.status == "WARN"
+    assert "FORMAT_ONLY" in gate.detail and "MISSING" in gate.detail

@@ -25,7 +25,7 @@ def test_no_mibig_drops_key_and_wording():
     assert "mibig" not in leg
     assert all("MIBiG" not in v for v in leg.values())
     assert leg["iso_low"] == "panel isolates, best reference match < 70% identity"
-    assert leg["ref"] == "reference genomes, n = 12 (cluster centroids)"
+    assert leg["ref"] == "Reference genomes, n = 12 (cluster centroids)"
 
 
 def test_mibig_present_keeps_bee_wording():

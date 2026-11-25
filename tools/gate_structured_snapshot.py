@@ -13,7 +13,7 @@ import math
 import sys
 from pathlib import Path
 
-SUPPORTED_GATE_SHA256 = '6f9e63af2e96ddfad31aba78136b22b3d8263de0c7b5df6900f7c6097cd52e1c'
+SUPPORTED_GATE_SHA256 = '3f5bd93b7fffb01d888304bf2dd3781d64ddc4207ff36998d20c24dce21fefc8'
 MAX_TREE_BYTES = 8 * 1024 * 1024  # Optional diagnostic limit, not a universal tree limit.
 
 

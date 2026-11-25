@@ -81,3 +81,25 @@ def test_db_path_never_carries_the_user_reference_filename(tmp_path, monkeypatch
         assert (synthetic_namespace_id('AS', width=2, case_index=87, separator=False) + ' assembly') not in seen["out"] and " " not in seen["out"], (
             f"db path {seen['out']!r} carries the user's filename; a space in it defeats BLAST silently "
             f"(sealed) or crashes the run (.415 draft)")
+
+
+
+def test_database_tokens_remain_relative_under_a_spaced_workdir(tmp_path, monkeypatch):
+    tool = _load()
+    workdir = tmp_path / "work directory"
+    workdir.mkdir()
+    commands = []
+
+    def fake_run(argv, **kwargs):
+        commands.append((argv, kwargs))
+        return _Proc(0, "6 sequences" if "-info" in argv else "")
+
+    monkeypatch.setattr(tool.subprocess, "run", fake_run)
+    tool.summed_bitscores_vs_ref("query.fasta", "reference file.fasta", "blastn", "makeblastdb", str(workdir))
+    assert len(commands) == 3
+    for (args, options), flag in zip(commands, ("-out", "-db", "-db")):
+        assert args[args.index(flag) + 1] == "ref.db"
+        assert options["cwd"] == str(workdir)
+    assert Path(commands[0][0][2]).is_absolute()
+    assert Path(commands[2][0][2]).is_absolute()
+    assert commands[2][0][commands[2][0].index("-max_target_seqs") + 1] == "6"

@@ -439,7 +439,7 @@ def cmd_run_16s(a):
     print("[autopilot] ->", " ".join(cmd))
     env = dict(os.environ)
     if not (env.get("SAPOTE_WORKSPACE_ROOT") or env.get("SAPOTE_ROOT")):
-        # AMBER-409 patch 2 (defence in depth): phylo_place resolves OFFICIAL_DATA through workspace_root(),
+        # Defense in depth: phylo_place resolves OFFICIAL_DATA through workspace_root(),
         # which falls back to cwd. Pin it here so the front door works from any directory even against an
         # engine without the phylo_place walk-up.
         wr = workspace_root_guess()

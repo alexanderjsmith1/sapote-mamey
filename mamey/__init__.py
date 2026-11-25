@@ -1,2 +1,2 @@
-__version__ = "1.9.181"  # engine version; the bundle (sapote-mamey-vX.Y.Z) versions independently of the engine
-BUNDLE_VERSION = "9.7.465"  # sapote-mamey bundle version; kept in sync with pyproject.toml [tool.sapote] at cut time
+__version__ = "1.9.182"  # engine version; the bundle (sapote-mamey-vX.Y.Z) versions independently of the engine
+BUNDLE_VERSION = "9.7.466"  # sapote-mamey bundle version; kept in sync with pyproject.toml [tool.sapote] at cut time

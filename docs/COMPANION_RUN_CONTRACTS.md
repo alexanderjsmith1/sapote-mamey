@@ -20,15 +20,18 @@ A name such as `plan`, `dry-run` or `report` does not mean the command is read-o
 |---|---|---|---|
 | `tools/phylo_autopilot.py plan <dir>` | FASTA files | nothing | JSON of file kinds on screen |
 | `tools/phylo_autopilot.py route --query ... --db ... --out ...` | nucleotide queries, a local BLAST database prefix | a routing TSV | every query has a routing state; check coverage and excluded rows |
-| `tools/phylo_autopilot.py run-16s ... --dry-run` | the same database, a group, an output root | QC, routing, accession list, reference FASTAs | a reference roster with provenance; no placement yet |
+| `tools/phylo_autopilot.py run-16s ... --dry-run` | the same database, a group, an output root | QC, routing, accession list, reference FASTAs | `query_qc.tsv`, `routing_table.tsv`, `<group>_reference.fasta.acc` and the two staged FASTAs. No placement is run. |
 | `tools/phylo_autopilot.py run-16s ... --approved-by ...` | the prepared scope | the preparation above, then placement files | jplace, placement tables and the files you asked for |
 | `tools/build_mlsa.py <genomes_dir> <new_out>` | lowercase `*.fna` genomes, five protein seed files | `loci_report.tsv`, `run_status.json`, a log and a tree | exit 0 and the tree file; then check the loci report |
 | `tools/plan_gtotree_iqtree.py plan ...` | a panel, an HMM set, tool paths | `RUN_MANIFEST.json`, `RUN_STATE.json`, `COMMAND.sh` | `RUN_STATE.json` reads `PLANNED_AWAITING_APPROVAL` (any `HOLD` state means fix the input) |
 | `python mamey_run.py phylo-run ... --approved` | a genome list, an HMM set, an outgroup, a work folder | `run_status.json`, QC, alignment, tree, optional ANI | `run_status.json` plus tree and QC files |
 | `tools/plan_gtotree_iqtree.py discover --run-dir ...` | a planner run folder | optional new receipt (`--receipt`) | one alignment candidate and the retained genome count |
-| `tools/phylo_place.py report ...` | a jplace file, reference package, metadata | graft, tables, optional figures and caption | `<group>_REPORT_ATTEMPT.json`; exit 2 means a length or metadata hold |
+| `tools/phylo_place.py report ...` | a jplace file, reference package, metadata | graft, tables, optional figures and caption | `<group>_REPORT_ATTEMPT.json` with state `COMPLETE`; holds and earlier failures can exit 2 |
 
-The planner's state file and the runner's status file are separate. Compare them by hand.
+The planner records proposed inputs and approval in `RUN_STATE.json`. After execution, check
+`run_status.json` in the fresh work folder for `status: DONE`, the alignment, the tree and its QC.
+If the runner cannot publish that receipt, it returns nonzero and leaves the generated files for inspection.
+Early refusals can occur before the work folder or receipt exists.
 
 ## Resource settings and approval
 
@@ -76,6 +79,6 @@ For `phylo-run`, a fastANI step (requested with `--ani-refs`) must write its out
 
 ## Scanner HMM lookup
 
-The HMM check in `doctor` and the scanner use the same lookup, in `mamey/wheelhouse.py`. The order is: an existing `SM_HMM_DB` path, then `MAMEY_HMM_DIR`, a shared-root `hmm/` folder, the bundle's own 148 set, an add-on 148 set, and last the bundle's 35 set. In a folder, `scanner_pfam_150.hmm` wins over `scanner_pfam.hmm`. The number in a file name is only a hint, so check the contents and record the file hash. Finding the file does not prove a scan ran.
+The HMM check in `doctor` and the scanner use the same lookup, in `mamey/wheelhouse.py`. The order is: an existing `SM_HMM_DB` path, then `MAMEY_HMM_DIR`, a shared-root `hmm/` folder, the bundle's own 148 set, an add-on 148 set, and last the bundle's 35 set. An existing non-file at the explicit `SM_HMM_DB` path produces a refusal. Discovery skips non-files. In an operator-provisioned folder, `scanner_pfam_150.hmm` wins over `scanner_pfam.hmm` when both are regular files. Check the contents and record the file hash. The lookup only establishes which file would be used.
 
 The local PubMed helper reads PDF exports you already have; it does not fetch anything. See [external assets](EXTERNAL_ASSETS_GUIDE.md) and [external data](EXTERNAL_DATA.md).

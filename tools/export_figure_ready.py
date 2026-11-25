@@ -13,7 +13,7 @@ Usage:  python tools/export_figure_ready.py <master_workbook.xlsx> [out_dir]
 import os as _os, sys as _sys  # v9.7.407: resolve the tools-local emitter from any cwd
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from _console import emit  # noqa: E402
-import sys, os, csv
+import sys, os, csv, re
 try:  # v9.7.410 CSV formula-cell guard (CLAUDE_v9.7.410_tools_csv_writer_coverage)
     from mamey.csv_safety import SafeDictWriter as _SafeDictWriter, SafeWriter as _SafeWriter
 except ImportError:  # bare-script run: bundle root is one level up
@@ -21,12 +21,115 @@ except ImportError:  # bare-script run: bundle root is one level up
     _cs_sys.path.insert(0, _cs_os.path.dirname(_cs_os.path.dirname(_cs_os.path.abspath(__file__))))
     from mamey.csv_safety import SafeDictWriter as _SafeDictWriter, SafeWriter as _SafeWriter
 from collections import Counter, defaultdict
+from decimal import Decimal, InvalidOperation
 import openpyxl
 
 def rows(ws):
     it=ws.iter_rows(values_only=True); hdr=list(next(it))
     for r in it:
         if any(c is not None for c in r): yield dict(zip(hdr,r))
+
+def diagnostic_rows(records):
+    """Validate saved diagnostic counts before publishing any derived tables."""
+    labels = {'TIGR01454': 'ansamycin', 'TIGR03604': 'thiopeptide',
+              'TIGR03828': 'enediyne', 'TIGR04186': 'nucleoside'}
+    for record in records:
+        strain = record.get('strain')
+        for accession, label in labels.items():
+            raw = record.get(accession)
+            text = '' if raw is None else str(raw).strip()
+            if not text:
+                continue
+            try:
+                count = Decimal(text)
+                if (not count.is_finite() or not 0 <= count <= sys.maxsize
+                        or count != count.to_integral_value()):
+                    raise InvalidOperation
+            except InvalidOperation:
+                raise ValueError(
+                    f"FIGURE_EXPORT_INVALID_DIAGNOSTIC_COUNT: TIGRFAM_Check "
+                    f"strain={strain!r}, field={accession}: expected a nonnegative integer"
+                ) from None
+            yield [strain, accession, label, int(count > 0), int(count)]
+
+
+
+def check_roster(registry, inventory):
+    strains = set()
+    for row in registry:
+        strain = row.get('strain')
+        if not isinstance(strain, str) or not strain or strain != strain.strip() or strain in strains:
+            raise ValueError(
+                f"FIGURE_EXPORT_ROSTER_HOLD: blank, padded or repeated A2_Strain_Registry strain {strain!r}"
+            )
+        strains.add(strain)
+
+    aliases = set()
+    regions = set()
+    for row in inventory:
+        strain, contig, region, alias = (row.get(key) for key in ('strain', 'contig', 'region', 'BGC_ID'))
+        if strain not in strains:
+            raise ValueError(f"FIGURE_EXPORT_ROSTER_HOLD: B1_BGC_Master strain {strain!r} is outside the registry")
+        if any(value is None or not str(value).strip() for value in (contig, region, alias)):
+            raise ValueError(f"FIGURE_EXPORT_ROSTER_HOLD: missing locus identity in B1_BGC_Master for strain {strain!r}")
+        recorded_region = str(region).strip()
+        ordinal = re.fullmatch(r'(?:region)?([0-9]+)(?:\.0+)?', recorded_region, re.IGNORECASE)
+        region_key = recorded_region
+        if ordinal:
+            region_key = ordinal[1].lstrip('0') or '0'
+        physical = (strain, str(contig).strip(), region_key)
+        label = (strain, str(alias).strip())
+        identity = f"{strain} / {contig} / {region} / {alias}"
+        if label in aliases:
+            raise ValueError(f"FIGURE_EXPORT_ROSTER_HOLD: repeated BGC alias in {identity}")
+        if physical in regions:
+            raise ValueError(f"FIGURE_EXPORT_ROSTER_HOLD: repeated contig/region in {identity}")
+        aliases.add(label)
+        regions.add(physical)
+
+
+
+def saved_count(value, strain, field, *, integer=False):
+    text = '' if value is None else str(value).strip()
+    if not text:
+        return None
+    try:
+        count = Decimal(text)
+        if (not count.is_finite() or not 0 <= count <= sys.maxsize
+                or (integer and count != count.to_integral_value())):
+            raise InvalidOperation
+    except InvalidOperation:
+        kind = 'nonnegative integer' if integer else 'finite nonnegative number'
+        raise ValueError(f"FIGURE_EXPORT_RUN_COUNT_HOLD: {strain!r} {field} must be a {kind}") from None
+    return int(count) if integer else count
+
+
+def current_run_counts(registry, history):
+    """Select the last appended run per strain and check its recorded registry bindings."""
+    latest = {row.get('strain'): row for row in history}
+    counts = {}
+    for row in registry:
+        strain = row['strain']
+        run = latest.get(strain, {})
+        registry_version = str(row.get('workflow_version') or '').strip().lower().removeprefix('mamey ').removeprefix('v')
+        run_version = str(run.get('version') or '').strip().lower().removeprefix('mamey ').removeprefix('v')
+        if registry_version and run_version and registry_version != run_version:
+            raise ValueError(f"FIGURE_EXPORT_RUN_COUNT_HOLD: {strain!r} workflow version disagrees with the last A3 row")
+        registry_raw = saved_count(row.get('bgc_count'), strain, 'A2.bgc_count', integer=True)
+        raw = saved_count(run.get('raw_bgcs'), strain, 'A3.raw_bgcs', integer=True)
+        if raw is not None and registry_raw is not None and raw != registry_raw:
+            raise ValueError(f"FIGURE_EXPORT_RUN_COUNT_HOLD: {strain!r} raw count disagrees with the last A3 row")
+        if raw is None:
+            raw = registry_raw
+        corrected = saved_count(run.get('corrected_bgcs'), strain, 'A3.corrected_bgcs')
+        loss = None
+        if raw is not None and corrected is not None:
+            if corrected > raw:
+                raise ValueError(f"FIGURE_EXPORT_RUN_COUNT_HOLD: {strain!r} corrected count exceeds raw count")
+            loss = round(raw - corrected, 2)
+        counts[strain] = (raw, corrected, loss)
+    return counts
+
 
 def main(wb_path, out=None):
     out=out or os.path.join(os.path.dirname(wb_path) or '.', 'figure_ready')
@@ -35,21 +138,25 @@ def main(wb_path, out=None):
     if (destination.is_symlink() or (destination.exists() and not destination.is_dir())
             or (destination.is_dir() and any(destination.iterdir()))):
         raise ValueError("FIGURE_EXPORT_REQUIRES_FRESH_OUTPUT")
-    os.makedirs(out, exist_ok=True)
     from io import BytesIO
     import hashlib, json
     source_bytes = Path(wb_path).read_bytes()
     wb=openpyxl.load_workbook(BytesIO(source_bytes), read_only=True, data_only=True)
     from mamey.report_release_policy import policy_for_master_rows, row_policy
-    policy_rows = list(rows(wb["A2_Strain_Registry"])) + list(rows(wb["B1_BGC_Master"]))
-    if "A3_Run_Manifest" in wb.sheetnames:
-        policy_rows += list(rows(wb["A3_Run_Manifest"]))
+    A2 = list(rows(wb["A2_Strain_Registry"]))
+    B1 = list(rows(wb["B1_BGC_Master"]))
+    check_roster(A2, B1)
+    history = list(rows(wb["A3_Run_Manifest"])) if "A3_Run_Manifest" in wb.sheetnames else []
+    counts = current_run_counts(A2, history)
+    policy_rows = A2 + B1 + history
     # Passthrough evidence participates in the same conservative export scope.
     # A legacy diagnostic/finding without its own identity and authority stays local.
     optional_rows = {name: list(rows(wb[name])) for name in
                      ("TIGRFAM_Check", "Cross_Strain_Findings") if name in wb.sheetnames}
     for records in optional_rows.values():
         policy_rows += records
+    diagnostics = list(diagnostic_rows(optional_rows.get('TIGRFAM_Check', ())))
+    os.makedirs(out, exist_ok=True)
     source_sha = hashlib.sha256(source_bytes).hexdigest()
     export_policy = policy_for_master_rows(policy_rows)
     provenance = {"source_master_sha256": source_sha, "policy": export_policy,
@@ -69,30 +176,14 @@ def main(wb_path, out=None):
     # A3_Run_Manifest holds raw_bgcs + corrected_bgcs (the only place the corrected count is stored).
     # (Pre-v1.1 this read Raw_BGCs/Corrected_BGCs/Genus/Host_Source/Assembly_Grade from A2 — those
     # columns never existed under the canonical schema, so every row silently emitted blanks. Fixed.)
-    A2=list(rows(wb['A2_Strain_Registry']))
-    # corrected-BGC count per strain from A3_Run_Manifest, keyed by strain
-    corr_by_strain={}
-    if 'A3_Run_Manifest' in wb.sheetnames:
-        for r in rows(wb['A3_Run_Manifest']):
-            s=r.get('strain')
-            if s is not None:
-                corr_by_strain[s]={'raw':r.get('raw_bgcs'), 'corrected':r.get('corrected_bgcs')}
     N=len(A2)
-    def num(x):
-        try: return float(x)
-        except (TypeError, ValueError): return None
     def genus_of(tax):
         # genus = first whitespace-delimited token of the taxonomy string
         return (str(tax).split()[0] if tax else '') or ''
     ss=[]
     for r in A2:
         strain=r.get('strain')
-        a3=corr_by_strain.get(strain, {})
-        # A missing count stays blank. Reading it as 0 turned a strain with no A3 correction into
-        # a loss equal to its whole raw count. An observed 0 is still written as 0.
-        raw=num(a3.get('raw')); raw=raw if raw is not None else num(r.get('bgc_count'))
-        corr=num(a3.get('corrected'))
-        loss=round(raw-corr,2) if raw is not None and corr is not None else None
+        raw, corr, loss = counts[strain]
         ss.append([strain, r.get('taxonomy'), genus_of(r.get('taxonomy')), r.get('ecology_source'),
                    r.get('assembly_tier'), r.get('contigs'), r.get('n50'), r.get('assembly_bp'),
                    r.get('gc_pct'), r.get('interior_pct'), raw, corr, loss])
@@ -110,10 +201,9 @@ def main(wb_path, out=None):
     # Canonical B1_BGC_Master headers are lowercase: products, contig, region, boundary, length_kb,
     # kcb_top, kcb_score (not Products/Edge_Status/KCB_Top_Hit/KCB_Cumulative). Pre-v1.1 names here
     # silently produced empty inventories — fixed to match CANONICAL_V1_HEADERS.
-    B1=list(rows(wb['B1_BGC_Master']))
     inv=[]; clong=[]
     for r in B1:
-        cls=[c.strip() for c in str(r.get('products') or '').split(';') if c.strip()]
+        cls = dict.fromkeys(c.strip() for c in str(r.get('products') or '').split(';') if c.strip())
         kcb_present=1 if (r.get('kcb_top') not in (None,'','NOT_APPLICABLE')) else 0
         inv.append([r.get('strain'), r.get('BGC_ID'), r.get('contig'), r.get('region'),
                     r.get('boundary'), r.get('length_kb'), len(cls), kcb_present,
@@ -140,16 +230,8 @@ def main(wb_path, out=None):
 
     # ---- optional: diagnostics + findings passthrough ----
     n6=n7=0
-    if 'TIGRFAM_Check' in wb.sheetnames:
-        DN={'TIGR01454':'ansamycin','TIGR03604':'thiopeptide','TIGR03828':'enediyne','TIGR04186':'nucleoside'}
-        dl=[]
-        for r in optional_rows['TIGRFAM_Check']:
-            sid=r.get('strain') or r.get('strain')
-            for acc,nm in DN.items():
-                v=r.get(acc)
-                if v is not None:
-                    nn=num(v) or 0; dl.append([sid,acc,nm,1 if nn>0 else 0,int(nn)])
-        if dl: n6=W('diagnostics_long.csv',['strain','tigrfam_acc','diagnostic_name','present','n_hits'],dl)
+    if diagnostics:
+        n6 = W('diagnostics_long.csv', ['strain','tigrfam_acc','diagnostic_name','present','n_hits'], diagnostics)
     if 'Cross_Strain_Findings' in wb.sheetnames:
         fr=[[r.get('#'),r.get('finding'),r.get('metric'),r.get('value'),r.get('claim_status'),r.get('note')]
             for r in optional_rows['Cross_Strain_Findings'] if r.get('finding')]
@@ -166,21 +248,17 @@ Missing or mixed authority remains PRIVATE/HOLD. Recorded PUBLIC metadata does n
 Source master SHA-256: {source_sha}. Policy SHA-256: {policy_sha}.
 
 ## strain_summary.csv  ({n1} rows — one per strain)
-Columns (exact CSV header): {', '.join(ss_hdr)}.
-# v9.7.374: the column list above is now quoted directly from `ss_hdr` (the same list literal
-# passed to W() a few lines up), not hand-retyped. A hand-typed copy is exactly how this section
-# previously read "sid, organism, ..., host_source, ..., genome_bp, ..." -- none of which this
-# function has ever written (real names: strain, taxonomy, ..., ecology_source, ..., assembly_bp)
-# -- and was also silently missing interior_pct entirely. That drift sat undetected right next to
-# a v9.7.371 comment about fixing this exact class of bug for one single column
-# ("assembly_tier"/"assembly_grade") without a wider audit of the rest of this string.
-strain (id), taxonomy, genus, ecology_source, assembly_tier (GOOD/MOD/POOR), contigs (int),
+Data columns (followed by policy/provenance columns): {', '.join(ss_hdr)}.
+The last appended A3 row for each strain supplies the run counts. A2 supplies the raw
+count if that A3 field is blank. If both sheets record an engine version or raw count,
+the values must agree. Earlier A3 rows remain in the source workbook.
+strain (id), taxonomy, genus, ecology_source, assembly_tier (GOOD/MODERATE/POOR/VERY_POOR/UNKNOWN), contigs (int),
 n50 (bp), assembly_bp (bp), gc_pct (%), interior_pct (%), raw_bgcs (int), corrected_bgcs
 (Interior + 0.5*Edge + 0.25*FullContig), fragmentation_loss (raw - corrected; blank when either
-count is missing, never 0).
+count is missing; 0 when the recorded values are equal).
 
 ## bgc_inventory.csv  ({n2} rows — one per BGC)
-Columns (exact CSV header): {', '.join(inv_hdr)}.
+Data columns (followed by policy/provenance columns): {', '.join(inv_hdr)}.
 strain (id), bgc_id, contig, region, boundary (Interior/Edge/Full-contig), length_kb,
 n_product_classes (int), kcb_top_present (1/0; presence of a KnownClusterBlast top hit — a CLASS
 anchor, NOT a known-compound call), kcb_score (cumulative SCORE, not a percent identity), kcb_top
@@ -193,11 +271,15 @@ strain, bgc_id, contig, region, product_class. The tidy table for class-based fi
 strain, product_class, n_bgcs. Plot directly as a heatmap or stacked bar.
 
 ## class_prevalence.csv  ({n5} rows — one per class)
+The denominator is the strain registry, including strains without exported BGC rows.
+The numerator is the number of those strains with at least one exported BGC in the class.
+Each locus contributes once per product class.
 product_class, n_strains, pct_strains, n_bgcs, band (CORE/COMMON/ACCESSORY/UNIQUE),
 informative_for_comparison (no = universal non-discriminating class; exclude from shared/novel claims).
 
 ## diagnostics_long.csv  ({n6} rows — one per strain x TIGRFAM diagnostic)
-strain, tigrfam_acc, diagnostic_name, present (1/0), n_hits.
+strain, tigrfam_acc, diagnostic_name, present (1/0), n_hits. Blank source
+cells produce no row. A recorded zero produces `present=0` and `n_hits=0`.
 
 ## cross_strain_findings.csv  ({n7} rows)
 n, finding, metric, value, claim_status (GROUNDED/FLAG/METHOD CAVEAT/PRIORITY/UNEXERCISED), note.

@@ -319,14 +319,16 @@ def unambiguous_identity(qseq: str, sseq: str) -> tuple[float | None, int]:
     return 100.0 * same / len(kept), dropped
 
 
-def blastdb_sequence_count(prefix: str, blastdbcmd: str | None = None) -> int | None:
+def blastdb_sequence_count(prefix: str, blastdbcmd: str | None = None, cwd: str | None = None) -> int | None:
     """Number of sequences in a BLAST database, from `blastdbcmd -info`; None if it cannot be read.
 
     Nearest-type-strain searches pass this as -max_target_seqs. BLAST keeps the first N subjects in its own order,
     not the N most identical, so a small cap can miss the nearest record in a large genus."""
     try:
         exe = blastdbcmd or blast_bin("blastdbcmd")
-        out = subprocess.run([exe, "-db", str(prefix), "-info"], capture_output=True, text=True, timeout=120)
+        kwargs = {"cwd": cwd} if cwd is not None else {}
+        out = subprocess.run([exe, "-db", str(prefix), "-info"],
+                             capture_output=True, text=True, timeout=120, **kwargs)
     except (SystemExit, OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"([\d,]+)\s+sequences", out.stdout or "")

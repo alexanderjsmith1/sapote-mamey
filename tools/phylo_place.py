@@ -59,7 +59,7 @@ def official_data_root(marker="OFFICIAL_DATA/STRAIN_METADATA.tsv"):
     """Where OFFICIAL_DATA/ actually is. workspace_root() deliberately falls back to cwd (portability
     design, shared by ~12 modules; do not change it) — so a run launched from inside a placement
     directory used to look for OFFICIAL_DATA *there*, hard-fail on --add-outgroup and SILENTLY drop the
-    enriched tip labels (AMBER-409 F2/F3, observed live 2026-09-04). Order: SAPOTE_WORKSPACE_ROOT /
+    enriched tip labels (observed live 2026-09-04). Order: SAPOTE_WORKSPACE_ROOT /
     SAPOTE_ROOT if set; then cwd and every parent of it (the caller's workspace); then ROOT; then every
     parent of this file (the bundle's install site, last resort). First directory holding the marker wins;
     None if nowhere. Before all of that, mamey.external_data.resolve('official_data') is honoured, so
@@ -998,13 +998,13 @@ def cmd_build_ref(a):
                 "reference identity contract.\n"
                 f"{shown}{more}\nRemove or replace the held records and re-run."
             )
-    # v9.7.395 (AMBER): collapse duplicate reference entries BEFORE inference. A Nocardia backbone
+    # v9.7.395: collapse duplicate reference entries BEFORE inference. A Nocardia backbone
     # carried the same type strain several times under different accessions (N. nova x4 = ATCC 33726
     # x3 + JCM 6044; N. exalbida x2) — _safe_token only *uniquifies the label*, so the duplicates
     # otherwise survive as extra tips and the identical-label collision left one rendered at the
     # default (giant) font. Provable same-strain dups drop automatically; residual same-species
     # multiplicity is WARNed; --one-per-species enforces a strict one-tip-per-species backbone.
-    # EGGPLANT_411-E: on a PER-GENUS backbone that carries its own registry outgroup, strip any
+    # on a PER-GENUS backbone that carries its own registry outgroup, strip any
     # reference record whose genus is neither the ingroup genus (== the group name) nor the appended
     # outgroup. The .408 autopilot seeds distant "sentinels" (Streptomyces/Nocardia) into every genus
     # reference; on a genus that already has a proper sister-genus outgroup those sentinels are redundant
@@ -1056,7 +1056,7 @@ def cmd_build_ref(a):
     sys.stdout.write((f"[build-ref] reference dedup: {n_kept} kept, {n_drop} dropped "
           f"(see {os.path.basename(dedup_report)})") + "\n")
     ref_fasta = ref_dedup
-    # v9.7.395 (AMBER): flag (and optionally drop) short/partial reference 16S that make a weak backbone.
+    # v9.7.395: flag (and optionally drop) short/partial reference 16S that make a weak backbone.
     ref_fasta, _ = _ref_length_warn(ref_fasta, getattr(a, "min_ref_len", 0) or 1200,
                                     drop=bool(getattr(a, "min_ref_len", 0)))
     # sanitize headers → Newick/raxml-safe tokens; keep a label map for the report
@@ -1076,7 +1076,7 @@ def cmd_build_ref(a):
 
     raxml = _which("raxml-ng", PLACEMENT_BIN)
     ref_tree = os.path.join(outdir, "ref.tree")
-    # v9.7.412 (EGGPLANT): 16S reference alignments are dominated by invariant sites (the
+    # v9.7.412: 16S reference alignments are dominated by invariant sites (the
     # bee-Streptomyces backbone measured 77.8% invariant over 1,652 sites), and without +I the
     # ML fit compensates with a pathological Gamma shape (alpha 0.139). GTR+I+G fits better on
     # every reference set measured 2026-09-07 -- 12 alignments, 5 to 217 taxa, delta logL +5.1
@@ -1092,7 +1092,7 @@ def cmd_build_ref(a):
     model = "GTR+I+G" if not prot else "LG+I+G"
     if raxml:
         pre = os.path.join(outdir, "ref.raxml")
-        # v9.7.412 (EGGPLANT): --redo is REQUIRED here. RAxML-NG refuses to overwrite existing
+        # v9.7.412: --redo is REQUIRED here. RAxML-NG refuses to overwrite existing
         # output files and exits BEFORE writing its log, so rebuilding into a refpkg that already
         # holds ref.raxml.* fails with a bare "raxml-ng failed" and no diagnosable cause. Worse,
         # mafft has by then already overwritten ref.aln.fasta, leaving the refpkg pairing a NEW
@@ -1299,7 +1299,7 @@ def cmd_place(a):
     shutil.copyfile(ref_labelmap, labelmap)
     seen = set(_load_labelmap(ref_labelmap).keys())
     q_safe = os.path.join(outdir, "query.safe.fasta")
-    # v9.7.395 (AMBER): drop duplicate queries (same id / identical sequence) before placing.
+    # v9.7.395: drop duplicate queries (same id / identical sequence) before placing.
     q_dedup = os.path.join(outdir, "query.dedup.fasta")
     nq_keep, nq_drop = _dedup_queries(a.query, q_dedup)
     if nq_drop:
@@ -1384,6 +1384,30 @@ def _strip_artifacts_checked(child, grp, variant, metadata):
     return [{"path": str(child / name), "sha256": _file_info(child / name)["sha256"]} for name in expected]
 
 
+def _stamp_strip_images(artifacts, renderer):
+    """Add and verify native renderer metadata before binding final image bytes."""
+    import struct
+    import zlib
+    from pathlib import Path
+    from mamey.figure_stamp import stamp_file, stamp_text
+    from tools.check_figure_provenance import pdf_text, png_text
+    from tools.graft_integrity import _file_info
+
+    readers = {".png": (png_text, "Software"), ".pdf": (pdf_text, "Creator")}
+    for record in artifacts:
+        path = Path(record["path"])
+        if path.suffix not in readers:
+            continue
+        reader, key = readers[path.suffix]
+        try:
+            stamp_file(path, renderer)
+            if reader(path).get(key) != stamp_text(renderer):
+                raise ValueError("renderer metadata missing or different")
+            record["sha256"] = _file_info(path)["sha256"]
+        except (OSError, ValueError, IndexError, struct.error, zlib.error) as exc:
+            raise ValueError(f"STRIP_IMAGE_STAMP_FAILED:{path.name}: {exc}") from exc
+
+
 def _color_strips_deliverable(a, outdir, grp, display_tree, labelmap_path):
     """Produce typed current-attempt metadata/variant outcomes in fresh children."""
     from pathlib import Path
@@ -1419,13 +1443,17 @@ def _color_strips_deliverable(a, outdir, grp, display_tree, labelmap_path):
                "length_sources": getattr(a, "_report_length_admission", {}).get("sources")}
     inputs = [Path(display_tree), Path(labelmap_path)] + [Path(path) for field, _flag in
               (("owner_table", ""), ("owner_table_original", ""), ("resolved_metadata", ""), ("reviewed", ""), ("query_override", "")) for path in options[field]]
+    builder_source = here / "build_placement_panel_inputs.py"
+    inputs.extend([Path(__file__).resolve(), builder_source, here / "_placement_report_metadata.py"])
     if renderer.is_file():
         inputs.append(renderer)
-    before = {str(path): gi._file_info(path) for path in inputs}
     try:
+        outcome["source_inputs"] = {str(path): gi._file_info(path) for path in inputs}
         controls.mkdir()
-        gi._write_json_exclusive(controls / "context.json", context)
-        spec = importlib.util.spec_from_file_location("build_placement_panel_inputs", here / "build_placement_panel_inputs.py")
+        context_path = controls / "context.json"
+        gi._write_json_exclusive(context_path, context)
+        outcome["builder_context"] = gi._file_info(context_path)
+        spec = importlib.util.spec_from_file_location("build_placement_panel_inputs", builder_source)
         bpi = importlib.util.module_from_spec(spec); spec.loader.exec_module(bpi)
         argv = ["--genus", grp, "--tree", display_tree, "--labelmap", labelmap_path, "--out", str(cs_dir),
                 "--query-prefix", options["query_prefix"], "--metadata-context", str(controls / "context.json")]
@@ -1478,7 +1506,9 @@ def _color_strips_deliverable(a, outdir, grp, display_tree, labelmap_path):
                     raise ValueError("STRIP_CHILD_INPUT_CHANGED")
                 if result.returncode:
                     raise ValueError("STRIP_RENDER_FAILED")
-                child_record["artifacts"] = _strip_artifacts_checked(child, grp, variant, metadata)
+                artifacts = _strip_artifacts_checked(child, grp, variant, metadata)
+                _stamp_strip_images(artifacts, renderer.name)
+                child_record["artifacts"] = artifacts
                 child_record["state"] = "RENDERED"
             except (ValueError, OSError, subprocess.SubprocessError) as exc:
                 child_record["reason"] = f"{type(exc).__name__}: {exc}"
@@ -1488,7 +1518,8 @@ def _color_strips_deliverable(a, outdir, grp, display_tree, labelmap_path):
             if child_record["state"] != "RENDERED":
                 raise ValueError(child_record["reason"])
             outcome["artifacts"].extend(child_record["artifacts"])
-        if before != {str(path): gi._file_info(path) for path in inputs}:
+        if (outcome["source_inputs"] != {str(path): gi._file_info(path) for path in inputs} or
+                outcome["builder_context"] != gi._file_info(context_path)):
             raise ValueError("STRIP_SOURCE_CHANGED")
         outcome.update(state="RENDERED_WITH_OMISSIONS" if built["omitted"] else "RENDERED", reason=None)
     except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
@@ -1814,8 +1845,8 @@ def _grafted_neighborhoods(graft_newick, labelmap, out_tsv, query_names=None, ty
     # silently misclassified as a reference tip: excluded from this neighborhood table entirely
     # (never gets a "nearest reference tip" row) and, in the sibling _render_tree() use of this
     # same lambda, miscolored blue ("reference") instead of red/bold ("query") on the rendered
-    # figure. Reproduced live: is_q("SID10815") was False before this fix.
-    # v9.7.412 (EGGPLANT): the widened pattern also matches CULTURE-COLLECTION codes embedded in a
+    # figure. Reproduced live: a SID-prefixed query was classified as False before this fix.
+    # v9.7.412: the widened pattern also matches CULTURE-COLLECTION codes embedded in a
     # reference name. Observed live on the bee-Streptomyces graft: the type strain
     # "NR_027222.1 Streptomyces anthocyanicus strain AS 4.1594" matched via "_AS_4" and was reported
     # as a 101st query in Streptomyces_neighborhoods.tsv, against 100 actually placed. A reference
@@ -2040,7 +2071,7 @@ def _render_tree(graft_newick, labelmap, png, svg, group, *, tip_fields=None,
     n = len(t.get_terminals())
     fig, ax = plt.subplots(figsize=(11, max(5, n * 0.34)))
     Phylo.draw(t, axes=ax, do_show=False, label_func=lab, show_confidence=False)
-    # v9.7.395 (AMBER): key on the STRIPPED label — Phylo.draw renders lab(x), but a lab() truncated
+    # v9.7.395: key on the STRIPPED label — Phylo.draw renders lab(x), but a lab() truncated
     # at [:48] can end in a space, so a lookup on the un-stripped key missed and the text object kept
     # matplotlib's default (large) font. That orphan is the "much larger font" tip. Strip both sides,
     # and give any still-unmatched text the same 8pt so nothing renders oversized.

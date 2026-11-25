@@ -259,3 +259,57 @@ def test_project_plan_distinguishes_raw_precomputed_discovery_and_mic_inputs(tmp
     assert "explicit_fraction_set_max_overview" in plan["proposed_previews"]
     assert "dose_response_preview" in plan["proposed_previews"]
     assert "Inferential statistics require" in plan["statistics_gate"]
+
+
+@pytest.mark.parametrize("mode", ["valid", "changed_summary", "empty_svg", "symlink_svg"])
+def test_render_receipt_binds_inputs_and_holds_incomplete_output(tmp_path, monkeypatch, mode):
+    source = tmp_path / "observations.csv"
+    _write(source, [_row()])
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({
+        "schema_version": factory.SCHEMA,
+        "figure_kind": factory.FIGURE_KIND,
+        "external_data_root": str(tmp_path),
+        "observations": {"logical_locator": source.name, "sha256": factory.sha256_file(source)},
+        "output_dir": "out",
+        "render_with_r": True,
+        "profile": "DOUBLE_COLUMN",
+        "title": "Synthetic render receipt",
+    }), encoding="utf-8")
+
+    def render_stub(argv, **_):
+        from types import SimpleNamespace
+        summary, prefix = Path(argv[2]), Path(argv[3])
+        if mode == "changed_summary":
+            with summary.open("a", encoding="utf-8") as stream:
+                stream.write("synthetic drift\n")
+        svg = prefix.with_suffix(".svg")
+        if mode == "symlink_svg":
+            target = tmp_path / "unowned.svg"
+            target.write_bytes(b"synthetic SVG bytes")
+            svg.symlink_to(target)
+        else:
+            svg.write_bytes(b"" if mode == "empty_svg" else b"synthetic SVG bytes")
+        prefix.with_suffix(".png").write_bytes(b"synthetic PNG bytes")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(factory.subprocess, "run", render_stub)
+    if mode != "valid":
+        reason = "BIOASSAY_R_RENDER_INPUT_CHANGED" if mode == "changed_summary" else "nonempty SVG and PNG"
+        with pytest.raises(factory.BioassayFigureHold, match=reason):
+            factory.build(config)
+        assert not (tmp_path / "out").exists()
+        return
+
+    receipt = factory.build(config)
+    assert receipt["status"] == "PASS_FIGURE_FACTORY_RENDERED"
+    assert receipt["render"]["profile_argument"] == "DOUBLE_COLUMN"
+    assert receipt["render"]["title_argument"] == "Synthetic render receipt"
+    bound = {row["logical_locator"]: row for row in receipt["render"]["inputs"]}
+    assert set(bound) == {"tools/sapote_bioassay_figure.R", "tools/sapote_figure_theme.R", "bioassay_summary.tsv"}
+    bundle = Path(factory.__file__).resolve().parents[1]
+    for locator, binding in bound.items():
+        path = (bundle if locator.startswith("tools/") else tmp_path / "out") / locator
+        assert binding["sha256"] == factory.sha256_file(path)
+        assert binding["bytes"] == path.stat().st_size
+    assert {row["logical_locator"] for row in receipt["outputs"]} >= {"bioassay_summary.svg", "bioassay_summary.png"}

@@ -160,7 +160,7 @@ def main():
         L.append("Contig lengths were not parseable from the locators; interpret the BGC count cautiously.\n")
 
     L.append("## BGC class distribution")
-    # BC2_399 fix: the "always show PKS/NRPS/RiPP-family classes regardless of count" exception
+    # Prior fix: the "always show PKS/NRPS/RiPP-family classes regardless of count" exception
     # compared the raw `antismash_class` TSV value against these three literals case-sensitively.
     # Real antiSMASH classes are lowercase for several of them ("nrps", "t1pks", ...), confirmed
     # against mamey/class_architecture.py::_REAL_CLASSES and this round's sibling case-

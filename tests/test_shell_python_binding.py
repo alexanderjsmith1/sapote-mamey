@@ -110,8 +110,9 @@ def test_real_primary_pdf_uses_bound_spaced_venv(tmp_path, shell_runtime, select
     assert "colorful reportlab" in result.stdout
     assert out.read_bytes().startswith(b"%PDF") and out.stat().st_size > 1000
     calls = _calls(shell_runtime, selection)
+    # The primary PDF and its receipt are published together by publish_pdf_fallback_pair.py --primary.
     assert [Path(call["argv"][0]).name for call in calls] == [
-        "-c", "-c", "-c", "-", "render_deliverable_pdf.py", "-"]
+        "-c", "-c", "-c", "-", "render_deliverable_pdf.py", "publish_pdf_fallback_pair.py"]
 
 
 def _command(route, source, sealed_zip, receipt, out, md):

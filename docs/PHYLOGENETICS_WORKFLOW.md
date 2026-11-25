@@ -75,7 +75,7 @@ python tools/phylo_autopilot.py run-16s --query QUERIES.fasta --db DB_PREFIX \
 
 4. A real run needs `--approved-by NAME` instead of `--dry-run`. Without either flag it refuses. Details are in the [autopilot guide](PHYLO_AUTOPILOT_WORKFLOW.md); sequence admission is in the [16S data guide](PHYLO_16S_DATA_CONTRACT.md).
 
-When color strips are requested, `phylo_place.py report` can write a grafted tree without the color-strip figure if the owner table or reference metadata is missing. It then writes `<group>_REPORT_ATTEMPT.json` in the report folder with state `HOLD` and a `metadata_strips` entry that gives the reason. It exits 2. When no strip metadata was requested, the strip state is `NOT_REQUESTED` rather than that hold. Do not treat a missing requested strip figure as success.
+When color strips are requested, `phylo_place.py report` can write a grafted tree without the color-strip figure if the owner table or reference metadata is missing. It then writes `<group>_REPORT_ATTEMPT.json` in the report folder with state `HOLD` and a `metadata_strips` entry that gives the reason. It exits 2. The strip attempt receipt records the original display and metadata inputs, the producer scripts and the preparation context by hash. Each rendering variant has a separate receipt for its copied inputs and output files. The report checks the embedded R renderer name in both the PNG and PDF before recording their final hashes. A stamp failure holds the variant. When no strip metadata was requested, the strip state is `NOT_REQUESTED` rather than that hold. Do not treat a missing requested strip figure as success.
 
 If you have a genome but no 16S FASTA, extract candidates first:
 

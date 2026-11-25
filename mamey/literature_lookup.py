@@ -1,8 +1,7 @@
 """literature_lookup.py — retrieve full PubMed abstracts (and search them) from the in-bundle corpus.
 
-The bundle ships a portable, PURGEABLE literature corpus at
-`mamey/data/literature/_corpus/literature_corpus.jsonl` — one JSON record per unique PMID with the
-FULL abstract text. The per-genus/`_families/*.md` KB files are a curated INDEX (PMID-cited bullets)
+The reader accepts a locally provisioned JSONL corpus, with one record per PMID.
+Some records include abstract text. The per-genus/`_families/*.md` KB files are a curated INDEX (PMID-cited bullets)
 into this corpus. This module is the reader side: pull a full abstract by PMID for a Mode B card or
 the ecological synthesis, or keyword-search the corpus.
 
@@ -63,25 +62,53 @@ def corpus_path() -> Path:
     return Path(__file__).resolve().parent / _CORPUS_REL
 
 
+class _Corpus(dict[str, dict]):
+    """PMID records and the read status for the same cached corpus."""
+
+    def __init__(self, path: Path):
+        super().__init__()
+        self.path = path
+        self.state = "MISSING"
+        self.skipped_rows = 0
+
+
 @lru_cache(maxsize=1)
-def load_corpus(path: str | None = None) -> dict[str, dict]:
-    """{pmid: record}. Cached. Empty dict if the corpus is absent (purged/public tier)."""
+def load_corpus(path: str | None = None) -> _Corpus:
+    """Return cached PMID records and count unusable JSONL rows."""
     p = Path(path) if path else corpus_path()
-    if not p.exists():
-        return {}
-    out: dict[str, dict] = {}
-    with p.open(encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if r.get("pmid"):
-                out[str(r["pmid"])] = r
-    return out
+    corpus = _Corpus(p)
+    try:
+        with p.open("rb") as stream:
+            for line in stream:
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    corpus.skipped_rows += 1
+                    continue
+                if not isinstance(record, dict):
+                    corpus.skipped_rows += 1
+                    continue
+                pmid = record.get("pmid")
+                queries = record.get("queries", [])
+                if (type(pmid) not in (str, int) or not str(pmid).strip()
+                        or not all(isinstance(record.get(field, ""), str) for field in ("title", "abstract"))
+                        or not isinstance(queries, list) or not all(isinstance(term, str) for term in queries)):
+                    corpus.skipped_rows += 1
+                    continue
+                corpus[str(pmid)] = record
+    except FileNotFoundError:
+        return corpus
+    except OSError:
+        corpus.clear()
+        corpus.state = "UNREADABLE"
+        return corpus
+    if corpus.skipped_rows:
+        corpus.state = "PARTIAL" if corpus else "NO_USABLE_ROWS"
+    else:
+        corpus.state = "READY" if corpus else "EMPTY"
+    return corpus
 
 
 def lookup(pmid: str | int, path: str | None = None) -> dict | None:
@@ -117,7 +144,8 @@ def search(query: str, limit: int = 20, path: str | None = None) -> list[dict]:
         ok = (len(present) == len(terms)) if all_ else bool(present)
         if not ok:
             continue
-        yr = int(r["year"]) if str(r.get("year", "")).isdigit() else 0
+        year = str(r.get("year", ""))
+        yr = int(year) if re.fullmatch(r"[0-9]{4}", year) else 0
         hits.append((len(present), yr, r))
     hits.sort(key=lambda x: (-x[0], -x[1]))
     out = []
@@ -131,11 +159,18 @@ def search(query: str, limit: int = 20, path: str | None = None) -> list[dict]:
 def stats(path: str | None = None) -> dict:
     c = load_corpus(path)
     return {"records": len(c), "with_abstract": sum(1 for r in c.values() if r.get("abstract")),
-            "corpus_present": bool(c), "path": str(path or corpus_path())}
+            "corpus_present": bool(c), "path": str(c.path),
+            "corpus_state": c.state, "skipped_rows": c.skipped_rows}
 
 
 def literature_command(args) -> int:
     sub = getattr(args, "lit_cmd", None)
+    s = stats()
+    if sub in ("lookup", "search") and not s["corpus_present"]:
+        sys.stdout.write(f"NOT_MEASURED: literature corpus {s['corpus_state']} -> {s['path']}\n")
+        return 1 if sub == "lookup" else 0
+    if sub in ("lookup", "search") and s["corpus_state"] == "PARTIAL":
+        sys.stdout.write(f"PARTIAL: skipped {s['skipped_rows']} unusable literature row(s)\n")
     if sub == "lookup":
         r = lookup(args.pmid)
         if not r:
@@ -148,7 +183,6 @@ def literature_command(args) -> int:
         for h in rows:
             emit(f"  {h['year']}  PMID {h['pmid']}  {h['title'][:80]}")
         return 0
-    s = stats()
     emit(f"literature corpus: {s['records']} records, {s['with_abstract']} with abstract "
-          f"(present={s['corpus_present']}) -> {s['path']}")
+         f"(present={s['corpus_present']}, {s['corpus_state']}, skipped={s['skipped_rows']}) -> {s['path']}")
     return 0

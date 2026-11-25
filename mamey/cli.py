@@ -112,7 +112,7 @@ from .assembly_line import assembly_line_command
 from .lead_pages import lead_pages_command
 # render-widgets (Group D, .344): Codex native post-seal widget deliverable
 from .widget_deliverable import render_widgets_command
-from .package_inspector import inspect_command, explain_command, list_bgcs_command
+from .package_inspector import classify_antismash_zip, inspect_command, explain_command, list_bgcs_command
 from .session_resume import resume_command
 from .packaging import fingerprint_command  # v9.7.199: determinism fingerprint verb
 from .handoff import handoff_command          # v9.7.199: portable handoff bundler verb
@@ -1147,7 +1147,7 @@ def _phase_environment(
     bioactivity: object | None,
     master_path: str | None,
     run_dir: Path,
-    source_provenance: str = "asserted",   # AMBER-03-2
+    source_provenance: str = "asserted",
     strain_id_source: str = "not recorded",
 ) -> tuple:
     """Environment setup: timing recorder, accession-label check, taxonomy
@@ -1314,7 +1314,7 @@ def _phase_package_seal(
     # F04 (v9.7.354): FINALIZE the validation receipt BEFORE sealing the ZIP, so the
     # gate_validation.json captured inside the ZIP is byte-identical to the external on-disk one.
     #
-    # CRITICAL ORDERING — why this differs from the .353 AMBER attempt that was REVERTED: that
+    # CRITICAL ORDERING — why this differs from the .353 attempt that was REVERTED: that
     # version ran this enrichment-aware validation as the FIRST step of the phase, BEFORE
     # write_manifest, so it validated an INCOMPLETE package (no manifest.json / checksums yet) →
     # the status fell to a non-terminal value → the [BLOCKING] issue fired on legitimate
@@ -1486,7 +1486,7 @@ def run_one_strain(
     source: str,
     bioactivity: object | None = None,
     master_path: str | None = None,
-    source_provenance: str = "asserted",  # AMBER-03-2: accession|table|filename|asserted
+    source_provenance: str = "asserted",  # accession|table|filename|asserted
     json_mode: str = "bounded",   # v9.3.2: bounded when ijson present; falls back gracefully to off
     antismash_profile: str = "auto",  # "auto" = read strictness from the ZIP; else supplied (comparability)
     brief: str = "standard",      # render deterministic strain brief: none|minimal|standard
@@ -2256,7 +2256,7 @@ def run_one_strain(
     if _label_accession:
         issues.append(f"Strain label '{strain_id}' is an NCBI accession (fallback). Prefer a strain name "
                       f"via --strain when one is available; accessions are a label of last resort.")
-    # AMBER-03-2: a host that does not trace to a record must say so in the run's own issue
+    # a host that does not trace to a record must say so in the run's own issue
     # list, not only in a manifest field nobody opens. Sign-off gate item 7 ("flag PI-word-only
     # provenance"). Non-blocking, and silent when no source was supplied at all.
     from .source_provenance import (source_is_traced as _src_traced,
@@ -2338,7 +2338,7 @@ def run_one_strain(
                 if _cid not in _seqs or len(_rec.seq) > len(_seqs[_cid]):
                     _seqs[_cid] = str(_rec.seq)
         _sanity = assembly_sanity_check(_seqs)
-        # AMBER-03-3: the size flags and the GC flags mean different things, so they must not
+        # the size flags and the GC flags mean different things, so they must not
         # share one sentence. The old message said "possible contamination or co-assembly" for
         # every flag — wrong, and misleading, for a partial GenBank submission.
         _size_flags = [f for f in _sanity["flags"] if f.startswith("PARTIAL_")]
@@ -3627,7 +3627,7 @@ def _write_package(run: MameyRun, package_dir: Path,
         "display_name":    run.context.display_name,
         "taxonomy":        run.context.taxonomy,
         "source":          run.context.source,
-        # AMBER-03-2: intake is what the redaction/figure tooling reads; the host's evidence
+        # intake is what the redaction/figure tooling reads; the host's evidence
         # strength must travel with the host, not be reconstructable only from the run command.
         "source_provenance": run.context.source_provenance,
         # Where the strain ID came from: supplied (--strain), archive (organism name) or zip_stem.
@@ -4389,7 +4389,7 @@ def run_batch(
     taxonomy_list: list[str],
     source_list: list[str],
     bioactivity: object | None = None,
-    source_provenance_list: list[str] | None = None,  # AMBER-03-2; pipe-separated on the CLI
+    source_provenance_list: list[str] | None = None,  # pipe-separated on the CLI
     json_mode: str = "bounded",   # v9.3.2: bounded when ijson present; falls back to off
     brief: str = "standard",
     release: str | None = None,   # batch-level operator release override (PUBLIC|PRIVATE)
@@ -4955,10 +4955,10 @@ def blastp_status_command(args) -> int:
     of an overlay says nothing about whether ClusterBlast evidence was used instead. A path that
     is not a package is refused with exit 2 and one line.
     """
-    from .blastp_ingest import blastp_status
+    from .blastp_ingest import BlastpOverlayReadError, blastp_status
     try:
         rows = blastp_status(args.package)
-    except (FileNotFoundError, NotADirectoryError) as exc:
+    except (FileNotFoundError, NotADirectoryError, BlastpOverlayReadError) as exc:
         # sys.stderr.write keeps repo_health's print_calls ratchet at its signed ceiling.
         _sys.stderr.write(f"REFUSED: blastp-status: {exc}\n")
         return 2
@@ -5077,57 +5077,68 @@ def verify_citations_command(args) -> int:
 
 
 def validate_command(args) -> int:
+    from .recovery_status import persist_package_status_receipt
+    from .validate import validate_package_workbook
+
+    pkg = Path(args.package_dir)
+    strict = bool(getattr(args, "workbook_strict", False))
     result = validate_package(
         args.package_dir,
         enrichment_check=True,
         manifest_contract_check=getattr(args, "manifest_contract", False),
+        write_status_receipt=False,
     )
-    emit(json.dumps(result, indent=2))
     status = str(result.get("status", ""))
-    base_exit = 0 if status.startswith("PASS") or status == "MAMEY_COMPLETE" else 1
+    base_ok = status.startswith("PASS") or status == "MAMEY_COMPLETE"
 
-    # v9.7.123 (SM-P1-008): workbook populated-sheet gate.
-    # WARN-first: the check ALWAYS runs and prints WORKBOOK_CONTENT for observability;
-    # it only changes the exit code when --workbook-strict is passed.
-    from pathlib import Path as _Path
-    from .validate import validate_workbook_content
-    pkg = _Path(args.package_dir)
-    xlsx_candidates = sorted(pkg.glob("*_5_workbook.xlsx"))
-    if not xlsx_candidates:
-        # --workbook-strict asks for a checked workbook; with none to check it is a typed failure, not a SKIP.
-        wb_blocks = bool(getattr(args, "workbook_strict", False))
-        emit("WORKBOOK_CONTENT:", json.dumps(
-            {"status": "FAIL_WORKBOOK_MISSING", "reason": "--workbook-strict: no *_5_workbook.xlsx found"}
-            if wb_blocks else {"status": "SKIP", "reason": "no *_5_workbook.xlsx found"}))
-    elif len(xlsx_candidates) > 1:
-        # DREL-016: checking only the first sorted match let a second, failing workbook pass
-        # unseen. Several matches are ambiguous: report every one and let strict mode refuse.
-        wb_blocks = bool(getattr(args, "workbook_strict", False))
-        # sys.stdout.write keeps repo_health's print_calls ratchet at its signed ceiling.
-        _sys.stdout.write("WORKBOOK_CONTENT: " + json.dumps(
-            {"status": "FAIL_WORKBOOK_AMBIGUOUS",
-             "reason": f"{len(xlsx_candidates)} *_5_workbook.xlsx files match; keep exactly one",
-             "candidates": [p.name for p in xlsx_candidates]}, indent=2) + "\n")
+    # The workbook gate is advisory unless the caller selected strict mode.
+    contained = result.get("package_containment") != "FAIL"
+    if contained:
+        workbook = validate_package_workbook(pkg, require_workbook=strict)
     else:
-        wb_result = validate_workbook_content(xlsx_candidates[0])
-        emit("WORKBOOK_CONTENT:", json.dumps(wb_result, indent=2))
-        wb_blocks = getattr(args, "workbook_strict", False) and wb_result["status"] != "PASS"
-        if getattr(args, "workbook_strict", False) and wb_result.get("bgc_id_authority") == "FORMAT_ONLY":
-            # No single *_2_inventory.csv beside the workbook: IDs were checked for form only, so a
-            # well-formed ID from another package would pass. Say so; the exit code is unchanged.
-            _sys.stdout.write("WORKBOOK_ID_AUTHORITY_WARNING: no package inventory beside the workbook; "
-                              "BGC IDs were checked for their BGC### form only, not against this "
-                              "package's inventory.\n")
+        workbook = {"status": "SKIP_PACKAGE_CONTAINMENT_FAILED",
+                    "reason": "package file containment could not be verified"}
 
-    return 1 if (base_exit == 1 or wb_blocks) else 0
+    exit_code = int(not base_ok or (strict and workbook["status"] != "PASS"))
+    receipt = result.get("package_status_receipt")
+    if isinstance(receipt, dict):
+        command = {
+            "exit_code": exit_code,
+            "workbook_strict": strict,
+            "workbook_status": workbook["status"],
+        }
+        if "bgc_id_authority" in workbook:
+            command["workbook_bgc_id_authority"] = workbook["bgc_id_authority"]
+        if "inventory_binding" in workbook:
+            command["workbook_inventory_binding"] = workbook["inventory_binding"]
+        receipt["validation_command"] = command
+        # Base validation already refuses to write when containment/enumeration fails.
+        if contained:
+            try:
+                persist_package_status_receipt(pkg, receipt)
+            except Exception as exc:
+                result["package_status_receipt_write"] = {
+                    "state": "FAILED", "error_type": type(exc).__name__, "error": str(exc),
+                }
+
+    emit(json.dumps(result, indent=2))
+    emit("WORKBOOK_CONTENT:", json.dumps(workbook, indent=2))
+    if strict and workbook.get("bgc_id_authority") == "FORMAT_ONLY":
+        inventory_state = workbook.get("inventory_binding", {}).get("state", "UNAVAILABLE")
+        _sys.stdout.write(f"WORKBOOK_ID_AUTHORITY_WARNING: inventory state {inventory_state}; "
+                          "BGC IDs were checked for their BGC### form only.\n")
+    return exit_code
 
 
 def seal_package_command(args) -> int:
     """mamey seal-package — run all QC gates and emit a seal receipt (v9.7.125)."""
-    from .seal_package import seal_package, write_receipts
-    result = seal_package(args.package_dir,
-                          strict=getattr(args, "strict", False),
-                          advisory=getattr(args, "advisory", False))
+    from .seal_package import SealPackageNeedsSourceBundle, seal_package, write_receipts
+    try:
+        result = seal_package(args.package_dir,
+                              strict=getattr(args, "strict", False),
+                              advisory=getattr(args, "advisory", False))
+    except SealPackageNeedsSourceBundle as exc:   # 9.7.466: a wheel install has no tools/; say so and exit 1
+        raise SystemExit(str(exc)) from None
     out_dir = args.out or args.package_dir
     paths = write_receipts(result, out_dir)
     # H3/v9.7.352: loud banner when a non-strict seal is hiding a blocking FAIL behind exit 0.
@@ -5498,7 +5509,7 @@ def doctor_command(args) -> int:
             warn.append(f"bundle file {rel} missing (non-fatal if not using that feature)")
 
     # antiSMASH ZIP detection in current dir
-    zips = list(Path(".").glob("*.zip"))
+    zips = sorted(Path(".").glob("*.zip"))
     as_zips = []
     if zips:
         import zipfile
@@ -5506,16 +5517,18 @@ def doctor_command(args) -> int:
             try:
                 with _source_zipfile(z) as zf:
                     names = regular_file_names(zf)
-                    if any(n.endswith(".gbk") or n.endswith(".json") for n in names):
+                    if classify_antismash_zip(names)["region_gbk_count"]:
                         as_zips.append(z.name)
             except Exception as _zip_exc:
                 warn.append(
                     f"antiSMASH ZIP unreadable: {z.name} ({type(_zip_exc).__name__})"
                 )
     if as_zips:
-        ok.append(f"antiSMASH ZIP(s) detected in current dir: {', '.join(as_zips[:3])}")
+        ok.append(f"antiSMASH ZIP(s) detected in current dir: {', '.join(as_zips[:3])} "
+                  "(candidate region filenames only; run inspect on your input)")
     else:
-        warn.append("no antiSMASH ZIPs found in the current directory — doctor only looks here and takes no ZIP path; "
+        warn.append("no antiSMASH ZIPs found by region filenames in the current directory — "
+                    "doctor samples up to five ZIPs and takes no ZIP path; "
                     "run it from the directory that holds your ZIPs, or pass a path to `mamey inspect <zip>` / `mamey run --input-zip <zip>`")
 
     # Platform note
@@ -5553,7 +5566,7 @@ def doctor_command(args) -> int:
             _d = _st[_k]
             warn.append(f"External dataset '{_k}' not provisioned ({_d['what']}) — "
                         f"set ${_d['env_var']} or $MAMEY_DATA_ROOT/<subdir>; "
-                        f"get it from {_d['upstream']} (see docs/EXTERNAL_DATA.md)")
+                        f"source or instructions: {_d['upstream']} (see docs/EXTERNAL_DATA.md)")
         if _miss_ds:
             warn.append("Sections depending on an absent dataset render NOT MEASURED — never an empty "
                         "result. Absence of a comparator is not evidence of novelty.")
@@ -5700,11 +5713,8 @@ def doctor_command(args) -> int:
         else:
             warn.append(f"EBI BLAST transport unreachable ({ebi_body}) — no online BLASTp channel available right now")
 
-    # Companion tools (AMBER v9.7.331): external analysis tools are DETECTED, NOT BUNDLED.
-    # They live downstream of a sealed Mamey package (BiG-SCAPE/clinker/GECCO/phylogenomics/…)
-    # and are all OPTIONAL — a missing companion NEVER changes doctor's PASS/FAIL (they are not
-    # appended to ok/warn/fail). Opt-in with `--companions` so the default doctor stays fast and
-    # offline. antiSMASH is the one REQUIRED-upstream input (it produces the run's input ZIP).
+    # The registry inventories upstream and optional companion tools separately from the core verdict.
+    # The selected workflow determines its input and runtime requirements.
     if getattr(args, "companions", False):
         try:
             from .companion_tools import probe_tools, probe_display_lines
@@ -5716,8 +5726,15 @@ def doctor_command(args) -> int:
             by_cat: dict[str, list] = {}
             for pr in probes:
                 by_cat.setdefault(pr.tool.category, []).append(pr)
-            n_present = sum(1 for pr in probes if pr.present)
-            emit(f'\nCompanion tools — DETECTED, not bundled (offline core unaffected): {n_present}/{len(probes)} local probes detected; workflows NOT_ASSESSED', '  These are OPTIONAL downstream analysis tools; missing ones do not affect the run.\n', sep="\n")
+            local = [pr for pr in probes if pr.tool.detection_kind == "local"]
+            n_present = sum(pr.present for pr in local)
+            emit(
+                f"\nCompanion tools: {n_present}/{len(local)} local probes detected. "
+                f"{len(probes) - len(local)} web or manual entries unprobed. Workflows NOT_ASSESSED.",
+                "  antiSMASH results are upstream inputs. The other entries support selected workflows. "
+                "This inventory does not change the doctor verdict.\n",
+                sep="\n",
+            )
             for cat in sorted(by_cat):
                 emit(f"  [{cat}]")
                 for pr in by_cat[cat]:
@@ -5854,6 +5871,11 @@ def cohort_assemble_command(args) -> int:
     capacity-level outputs; the figure-ready cohort substrate."""
     from .cohort_assemble import run as _assemble_run
     meta = _assemble_run(args.runs_dir, args.out, xlsx=getattr(args, "xlsx", False))
+    if meta.get("input_holds"):
+        hold_lines = ["COHORT_INPUT_HOLD: resolve the package scope before exporting."]
+        hold_lines.extend(f"  {issue}" for issue in meta["input_holds"])
+        emit("\n".join(hold_lines), file=_sys.stderr)
+        return 1
     report_lines = []
     report_lines.extend([f"cohort-assemble: {meta['n_strains']} strain(s), {meta['n_bgcs']} BGC(s) -> {meta['paths']['main']}"])
     for k in ("strain_summary", "class_by_strain", "xlsx"):
@@ -6831,7 +6853,7 @@ def _doctor_via_start() -> int:
 
 
 def _phylo_autopilot_command(args) -> int:
-    """Post-seal, non-blocking: the 16S/genome upload front door (tools/phylo_autopilot.py, AMBER-408)
+    """Post-seal, non-blocking: the 16S/genome upload front door (tools/phylo_autopilot.py)
     reached through the one CLI, so there is a single phylogenetics entrance. Pass-through: everything
     after `phylo-autopilot` goes to the tool unchanged (`plan`, `route`, `run-16s`; see --help there).
     The tool refuses to spend CPU without --approved-by (tree-approval gate). Class-level neighbourhood,
@@ -6971,7 +6993,7 @@ def build_parser():
                    help="Taxonomy string. Batch: pipe-separated, e.g. 'Genus sp.|Streptomyces sp.'")
     r.add_argument("--source", default=None,
                    help="Host/habitat. Batch: pipe-separated.")
-    # AMBER-03-2: --source is a free string, so a host read off a folder name and a host traced
+    # --source is a free string, so a host read off a folder name and a host traced
     # to a GenBank record were indistinguishable downstream. Record the provenance STRENGTH so a
     # figure caption cannot inherit authority the datum does not have. Fail-safe default:
     # 'asserted' (an operator who says nothing has asserted, not traced).
@@ -7773,9 +7795,9 @@ def build_parser():
     doc.add_argument("--probe-transports", action="store_true", dest="probe_transports",
                      help="probe NCBI + EBI BLAST endpoints and report which transport is live (network; §6.6)")
     doc.add_argument("--companions", "--tools", action="store_true", dest="companions",
-                     help="probe external companion tools (BiG-SCAPE/clinker/GECCO/phylogenomics/…) "
-                          "and print a present/missing table with install hints. Optional & detected-not-bundled: "
-                          "missing tools never fail the check. See docs/companion_tools.md")
+                     help="inventory external tools with local version probes, install hints and unprobed "
+                          "web or manual entries. This inventory leaves the doctor verdict unchanged. "
+                          "See docs/companion_tools.md")
     doc.set_defaults(func=doctor_command)
 
     # --- capabilities: active full-docstring discovery through the inventory owner ---

@@ -1,5 +1,5 @@
 # Claude ↔ ChatGPT Handoff Protocol
-**Version:** 1.1 · Mamey v1.9.181 / Sapote v9.7.465  
+**Version:** 1.1 · Mamey v1.9.182 / Sapote v9.7.466  
 **File location:** `docs/CLAUDE_CHATGPT_HANDOFF_PROTOCOL.md`
 
 ---

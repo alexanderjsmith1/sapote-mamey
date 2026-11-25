@@ -14,6 +14,12 @@ import pytest
 from mamey import canonical_write_guard as g
 
 
+def _tmp_is_under_a_dated_folder(tmp_path):
+    """The predicate looks at every parent folder. Under a dated tmp_path every path is dated, so the not-dated cases
+    cannot be tested from there."""
+    return g.is_canonical_dated_path(tmp_path / "probe" / "file.md")
+
+
 @pytest.mark.parametrize("folder,expected", [
     # the separators that were missing -- drawn from real folder names in this workspace
     ("BGC Cohort Standout Roundups 2026-08-02", True),
@@ -30,6 +36,8 @@ from mamey import canonical_write_guard as g
     ("runs", False),
 ])
 def test_dated_folder_predicate_covers_every_separator(tmp_path, folder, expected):
+    if not expected and _tmp_is_under_a_dated_folder(tmp_path):
+        pytest.skip("tmp_path sits under a dated folder; the not-dated case cannot be tested here")
     assert g.is_canonical_dated_path(tmp_path / folder / "file.md") is expected
 
 

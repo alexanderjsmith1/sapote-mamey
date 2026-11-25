@@ -46,7 +46,15 @@ def test_allows_creating_a_new_file_in_a_dated_folder(tmp_path):
     g.guard_canonical_write(d / "does_not_exist_yet.md")  # must not raise
 
 
+def _tmp_is_under_a_dated_folder(tmp_path):
+    """The predicate looks at every parent folder. Under a dated tmp_path every path is dated, so the not-dated cases
+    cannot be tested from there."""
+    return g.is_canonical_dated_path(tmp_path / "probe" / "file.md")
+
+
 def test_allows_overwriting_outside_a_dated_folder(tmp_path):
+    if _tmp_is_under_a_dated_folder(tmp_path):
+        pytest.skip("tmp_path sits under a dated folder; the not-dated case cannot be tested here")
     f = tmp_path / "scratch" / "output.md"
     f.parent.mkdir(parents=True)
     f.write_text("x", encoding="utf-8")
@@ -88,5 +96,7 @@ def test_env_escape_hatch_overrides(tmp_path, monkeypatch):
     ("report_2026_08_05", False),   # underscores, not a real ISO date
 ])
 def test_dated_folder_predicate(tmp_path, folder, expected):
+    if not expected and _tmp_is_under_a_dated_folder(tmp_path):
+        pytest.skip("tmp_path sits under a dated folder; the not-dated case cannot be tested here")
     p = tmp_path / folder / "file.md"
     assert g.is_canonical_dated_path(p) is expected

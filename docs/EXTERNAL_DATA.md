@@ -140,18 +140,26 @@ The bundle does not ship a corpus. Publisher abstracts are copyrighted, so you b
   folder. Install its PDF reader if needed:
 
   ```bash
-  python -m pip install pypdf
-  python mamey/data/literature/_corpus/pubmed_ingest.py \
+  python3 -m pip install pypdf
+  python3 mamey/data/literature/_corpus/pubmed_ingest.py \
     /path/to/pubmed-search-result-pdfs \
     "$MAMEY_DATA_ROOT/literature_candidate_new"
   ```
 
-  It writes `literature_corpus.jsonl`, `literature_corpus.sqlite` and `_manifest.json`. Build into a new folder, check the counts, then point `MAMEY_LITERATURE_CORPUS` at it. Never rebuild into the active corpus: the JSONL is truncated, the SQLite file is deleted first, the manifest is written last, and nothing is rolled back.
+  It writes `literature_corpus.jsonl`, `literature_corpus.sqlite` and `_manifest.json`.
+  Select a new output folder. An existing directory is refused. The manifest is
+  written last, so keep a folder without it as incomplete and choose a fresh
+  destination for a retry. Check the manifest before setting `MAMEY_LITERATURE_CORPUS`.
 - **What it reads:** only lowercase `*.pdf` directly in the input folder (not subfolders, not `.PDF`). It is a full rebuild, not a merge. An empty folder or unreadable PDFs can still finish normally with zero entries, so compare the expected PDF list, per-file counts, unique PMIDs and `with_abstract` before adopting it.
-- **Parsing:** built for PubMed search-result PDFs, not articles or scans. It needs a PMID and a title, leaves authors blank, looks for a DOI near the record and cuts abstracts at 6,000 characters. For a repeated PMID, the first title, year and DOI stay, and a longer later abstract can replace an earlier one. `_manifest.json` has counts and query tags but no hashes; keep your own list of PDF and output hashes.
+- **Parsing:** built for PubMed search-result PDFs, not articles or scans. It needs a PMID and a title, leaves authors blank, looks for a DOI near the record and cuts abstracts at 6,000 characters. For a repeated PMID, the first title, year and DOI stay, and a longer later abstract can replace an earlier one. The manifest records query tags, per-file parse status and SHA-256 for each readable PDF and both generated data files. A PDF that changes while it is read stops the build.
 - **Put it at:** `$MAMEY_DATA_ROOT/literature/literature_corpus.jsonl`.
-- **Used by:** literature enrichment in Mode B cards, through `mamey/literature_lookup.py`, which reads the JSONL. It caches per process, so start a new process after switching corpus. Bad JSON lines are skipped, and a repeated PMID takes the last line.
-- **If absent:** the reader returns empty results. The CLI can therefore print `0 hit(s)` without having a usable corpus; that is not a finished negative literature search. Its `stats()` uses `bool(records)` for `corpus_present`, so check the resolved file and source/count manifest as well. Literature remains reference context, not accepted locus, product or activity evidence.
+- **Used by:** literature enrichment in Mode B cards, through `mamey/literature_lookup.py`, which reads the JSONL. It caches per process, so start a new process after switching corpus. Malformed JSON or rows with invalid field types are skipped. A repeated PMID takes the last valid row.
+- **Read status:** the CLI reports `NOT_MEASURED` when there are no usable records and `PARTIAL`
+  when it searches a corpus with skipped rows. A search of a readable corpus can return zero matches.
+  Check the corpus status, resolved path and source/count manifest before interpreting that result.
+  Mode B also reports when local literature was unavailable or partial. In its citations,
+  a saved query tag describes how a result was collected. The citation labels identify
+  matches in the record text separately. Literature remains reference context, not accepted locus, product or activity evidence.
 
 ### NP Atlas
 

@@ -80,7 +80,7 @@ def table(path):
 def test_joint_binding_medians_and_actual_artists_across_processes(world,tmp_path):
     outputs=[]
     for seed in (0,1,42):
-        out=tmp_path/f'seed{seed}';run(world,out,seed);outputs.append(out)
+        out=tmp_path/f'seed{seed}';run(world,out,seed,('--title-counts',));outputs.append(out)   # .466: panel counts are opt-in
     for out in outputs:
         genes={r['gene']:r for r in table(out/'GENE_VALUES.tsv')}
         assert set(genes)=={'ctg1_1','ctg1_3','ctg1_4','ctg1_5'}
@@ -143,7 +143,7 @@ def test_all_unbound_retains_rows_and_writes_figures(world,tmp_path):
     for r in table(world/'index.tsv'):
         if r['protein_sha256']: text=text.replace(r['protein_sha256'],'0'*64)
     (world/'index.tsv').write_text(text)
-    out=tmp_path/'empty';run(world,out,0)
+    out=tmp_path/'empty';run(world,out,0,('--title-counts',))   # .466: panel counts are opt-in
     assert table(out/'GENE_VALUES.tsv')==[]
     rows=table(out/'BLASTP_IDENTITY_BY_GENOME_numbers.tsv')
     assert len(rows)==2 and all(r['genes_with_hit']=='0' and r['median']=='' for r in rows)

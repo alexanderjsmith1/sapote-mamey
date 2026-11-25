@@ -28,3 +28,20 @@ def test_file_override_still_wins(tmp_path, monkeypatch):
     monkeypatch.setenv("SM_HMM_DB", str(model))
     r = wh.resolve_hmm_database(tmp_path / "bundle")
     assert r["path"] == str(model) and r["tier"] == "env-override"
+
+
+def test_discovery_skips_nonfiles_in_bundle_and_addons(tmp_path, monkeypatch):
+    for name in ("SM_HMM_DB", "MAMEY_HMM_DIR", "MAMEY_DATA_ROOT"):
+        monkeypatch.delenv(name, raising=False)
+    bundle = tmp_path / "project" / "bundle"
+    primary = bundle / "Wheelhouse/hmm/scanner_pfam_150.hmm"
+    addon = bundle.parent / "sapote_addons/hmm/scanner_pfam_150.hmm"
+    legacy = bundle / "Wheelhouse/hmm/scanner_pfam.hmm"
+    discovered = bundle.parent / "other_stack/hmm/scanner_pfam_150.hmm"
+    for path in (primary, addon, discovered):
+        path.mkdir(parents=True)
+    legacy.write_text("HMMER3/f\n")
+
+    resolved = wh.resolve_hmm_database(bundle)
+    assert resolved["tier"] == "wheelhouse-35"
+    assert Path(resolved["path"]) == legacy.resolve()

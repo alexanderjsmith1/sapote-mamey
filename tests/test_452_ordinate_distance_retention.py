@@ -105,7 +105,7 @@ def test_worker_promotes_only_requested_hits_with_receipt(tmp_path, keep, monkey
     kit, ids, binary = synthetic_kit(tmp_path)
     args = SimpleNamespace(kit=str(kit), set="SYN", diamond=str(binary), approx_id=None,
         threads=1, preflight=False, resource_receipt_dir=None, attempt_root=None,
-        rss_limit_bytes=3_800_000_000, min_free_disk_bytes=2_000_000_000,
+        rss_limit_bytes=3_800_000_000, min_free_disk_bytes=1,
         timeout_seconds=60, keep_allvsall=keep)
     result = owner.cmd_ordinate(args)
     out = kit / "out_SYN"

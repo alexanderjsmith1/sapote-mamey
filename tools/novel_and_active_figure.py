@@ -47,6 +47,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -75,6 +76,11 @@ SUB = {"crude": "crude", "fraction": "fract."}
 
 # House ink (tools/sapote_pub_layout.R) and the tile palette of the thesis figures.
 INK, SUBINK = "#17212E", "#54637A"
+# Card 466_bioassay_no_reading_label (opt-in BIOASSAY_MISSING_LABEL=no_reading): an "n.t." cell of the rows table keeps the
+# label "n.t." only when the strain sheets record n.t. for that strain and target group (BIOASSAY_RECORDED_STATES, read by
+# mamey.bioassay_paper.recorded_state); otherwise it is an empty light-grey tile, keyed "no result on file". Fill and state
+# are unchanged. Default (unset): unchanged.
+NO_READING_ON = os.environ.get("BIOASSAY_MISSING_LABEL", "") == "no_reading"
 FILLS = {"strong": "#333333", "moderate": "#A6A6A6", "below": "#FFFFFF", "n.t.": "#EFEFEF", "blank": "#FFFFFF"}
 TEXT = {"strong": "#FFFFFF", "moderate": "#111111", "below": "#555555", "n.t.": "#777777", "blank": "#FFFFFF"}
 EDGE_GREY, SAND = "#B8B8B8", "#F1E4C3"
@@ -116,10 +122,13 @@ def _num(v: str, what: str):
     return x
 
 
-def tile_state(raw: str, active: float, strong: float, what: str) -> tuple[str, str]:
+def tile_state(raw: str, active: float, strong: float, what: str, strain: str = "", target: str = "") -> tuple[str, str]:
     """(state, label) for one assay cell. n.t. and blank stay distinct; numbers get a rounded integer label."""
     raw = (raw or "").strip()
     if raw == "n.t.":
+        if NO_READING_ON:
+            from mamey.bioassay_paper import recorded_state
+            return "n.t.", ("n.t." if recorded_state(strain, target) == "n.t." else "")
         return "n.t.", "n.t."
     v = _num(raw, what)
     if v is None:
@@ -186,7 +195,7 @@ def prepare(rows, targets, mode, a) -> tuple[list[dict], list[dict]]:
         for t in targets:
             for m in MAT_KEYS[mode]:
                 raw = (x["raw"][f"{t}|{m}"] or "").strip()
-                st, lab = tile_state(raw, a.active_pct, a.strong_pct, f"{x['strain']} {t}|{m}")
+                st, lab = tile_state(raw, a.active_pct, a.strong_pct, f"{x['strain']} {t}|{m}", x["strain"], t)
                 tiles.append({"strain": x["strain"], "target": t, "material": "crude_extract" if m == "crude" else "fraction",
                               "raw": raw, "state": st, "label": lab, "_i": i, "_m": m})
     return out, tiles
@@ -298,7 +307,18 @@ def draw(rows, tiles, targets, mode, a, colors, fallback):
     key(2.30, ly1, f"{strong} or more", FILLS["strong"], None)
     key(3.28, ly1, mid, FILLS["moderate"], None)
     key(3.98, ly1, f"below {act}", FILLS["below"], EDGE_GREY)
-    key(4.88, ly1, "n.t. (not tested)", FILLS["n.t."], None)
+    if NO_READING_ON:   # two grey states: recorded n.t. (labelled) and no result on file (empty); key only those drawn
+        nt = [t for t in tiles if t["state"] == "n.t."]
+        has_nt, has_nr = any(t["label"] == "n.t." for t in nt), any(t["label"] == "" for t in nt)
+        if has_nt:   # the swatch carries "n.t." as the tiles do, so it differs from the empty no-result swatch
+            w = 0.30
+            ax.add_patch(Rectangle((4.88, ly1 - sq / 2), w, sq, fc=FILLS["n.t."], ec="none", lw=0.7))
+            ax.text(4.88 + w / 2, ly1, "n.t.", ha="center", va="center", fontsize=PT, color=TEXT["n.t."])
+            ax.text(4.88 + w + 0.06, ly1, "not tested", ha="left", va="center", **txt)
+        if has_nr:
+            key(4.88, ly2 if has_nt else ly1, "no result on file", FILLS["n.t."], None)
+    else:
+        key(4.88, ly1, "n.t. (not tested)", FILLS["n.t."], None)
     key(0, ly2, f"16S identity below {thr}%, or {a.rarity_max:g} or fewer GenBank strains at {thr}% or more", SAND, None)
     return fig, plt, H
 

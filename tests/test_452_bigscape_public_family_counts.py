@@ -69,9 +69,11 @@ def test_counts_per_isolate_and_totals(tmp_path):
     assert r.returncode == 0, r.stderr
     iso = {x["strain"]: x for x in _rows(out / "PER_ISOLATE.tsv")}
     assert iso["AS-971"] == dict(strain="AS-971", genus="Testgenus", families="4", in_public="2", not_in_public="2",
-                                 a_isolate_only="1", b_mibig_no_public="1", parked="0")
+                                 a_isolate_only="1", b_mibig_no_public="1", parked="0",
+                                 single_region_no_public="0")
     assert iso["AS-972"] == dict(strain="AS-972", genus="Testgenus", families="2", in_public="0", not_in_public="2",
-                                 a_isolate_only="2", b_mibig_no_public="0", parked="1")
+                                 a_isolate_only="2", b_mibig_no_public="0", parked="1",
+                                 single_region_no_public="1")
     tot = json.loads((out / "TOTALS.json").read_text())
     assert (tot["a_isolate_only"], tot["b_mibig_no_public"], tot["c_with_public"], tot["parked_families"]) == (2, 1, 2, 1)
     fams = {x["family"]: x for x in _rows(out / "FAMILIES.tsv")}

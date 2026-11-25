@@ -10,8 +10,6 @@ import pytest
 from mamey.blastp_online import _derive_kcb_anchor, _find_crosswalk, blastp_online_command
 from mamey import blastp_online as bo
 
-_ZIP = "/tmp/as421_region.zip"
-_PKG = "/data/mamey-local/work/strain_intake/runs_v184/AS-421/package"
 
 
 def test_find_crosswalk_no_nameerror_on_zip():
@@ -21,14 +19,22 @@ def test_find_crosswalk_no_nameerror_on_zip():
     assert _find_crosswalk(args) is None
 
 
-@pytest.mark.skipif(not os.path.isdir(_PKG), reason="AS-421 package not present")
-def test_command_package_dir_refuses_cleanly_not_crash():
+def test_command_package_dir_refuses_cleanly_not_crash(tmp_path, monkeypatch):
     """--package <pkg_dir> --bgc: a package dir has no proteins → the command must refuse (rc=1),
     not crash with ValueError."""
-    args = SimpleNamespace(package=_PKG, bgc="BGC041", crosswalk=None, region=None,
-                           database="nr", evalue="1e-5", batch_size=10, outdir="/tmp/bo_e2e")
+    package = tmp_path / "package"
+    package.mkdir()
+    out = tmp_path / "out"
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("protein-free package reached submission")
+
+    monkeypatch.setattr(bo, "run_batches_online", forbidden)
+    args = SimpleNamespace(package=str(package), bgc="BGC001", crosswalk=None, region=None,
+                           database="nr", evalue="1e-5", batch_size=10, outdir=str(out))
     rc = blastp_online_command(args)
     assert rc == 1  # clean refusal, not an exception
+    assert not out.exists()
 
 
 def test_find_crosswalk_explicit_dir(tmp_path):

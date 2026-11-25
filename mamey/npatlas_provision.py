@@ -100,6 +100,22 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
+def _source_binding(path: str) -> tuple[tuple[int, ...], str]:
+    def identity() -> tuple[int, ...]:
+        info = os.stat(path)
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    try:
+        before = identity()
+        digest = sha256_file(path)
+        after = identity()
+    except OSError as exc:
+        raise NpatlasProvisionError(f"NPATLAS_PROVISION_REFUSAL: cannot bind source file: {exc}") from exc
+    if before != after:
+        raise NpatlasProvisionError("NPATLAS_PROVISION_REFUSAL: source changed during hashing")
+    return before, digest
+
+
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -461,8 +477,8 @@ def provision(
         if (os.path.realpath(destination) == os.path.realpath(source_path)
                 or (os.path.exists(destination) and os.path.samefile(destination, source_path))):
             raise NpatlasProvisionError("NPATLAS_PROVISION_REFUSAL: output aliases source evidence")
-    source_sha256 = sha256_file(source_path)
-    source_bytes = os.path.getsize(source_path)
+    source_stat, source_sha256 = _source_binding(source_path)
+    source_bytes = source_stat[2]
 
     kept: list[dict] = []
     included = 0
@@ -477,14 +493,16 @@ def provision(
             excluded += 1
 
     payload = json.dumps({"compounds": kept}, indent=2, sort_keys=True) + "\n"
+    if _source_binding(source_path) != (source_stat, source_sha256):
+        raise NpatlasProvisionError("NPATLAS_PROVISION_REFUSAL: source changed during provisioning")
     out_dir = os.path.dirname(os.path.abspath(out_path))
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
     # Unique sibling staging protects foreign predictable .tmp paths; final replacement stays explicit.
     from .packaging import atomic_open
-    with atomic_open(out_path, "w", encoding="utf-8") as fh:
+    with atomic_open(out_path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(payload)
-    output_sha256 = sha256_file(out_path)
+    output_sha256 = sha256_bytes(payload.encode("utf-8"))
 
     licence_id, licence_text = _npatlas_licence()
     return ProvisionReceipt(
@@ -508,9 +526,10 @@ def inspect_source(source_path: str, *, root_prefix: str | None = None,
     """A streamed, read-only preview: source hash/bytes, total record count, a small sample of
     the first records' top-level keys, and (for JSON) which root prefix was used. Never writes
     anything. Full-count is a full streamed pass (bounded memory, not bounded time) -- same cost
-    class as `provision`'s own single pass."""
+    class as `provision`'s own streamed pass, with separate source hashes before and after."""
     if not os.path.isfile(source_path):
         raise NpatlasProvisionError(f"NPATLAS_PROVISION_REFUSAL: --source not found: {source_path}")
+    source_stat, source_sha256 = _source_binding(source_path)
     suffix = Path(source_path).suffix.lower()
     prefix_used = detect_json_root_prefix(source_path, root_prefix) if suffix == ".json" else None
     total = 0
@@ -521,10 +540,12 @@ def inspect_source(source_path: str, *, root_prefix: str | None = None,
             sample.append(rec)
         field_union |= set(rec.keys())
         total += 1
+    if _source_binding(source_path) != (source_stat, source_sha256):
+        raise NpatlasProvisionError("NPATLAS_PROVISION_REFUSAL: source changed during inspection")
     return {
         "source_path": os.path.abspath(source_path),
-        "source_sha256": sha256_file(source_path),
-        "source_bytes": os.path.getsize(source_path),
+        "source_sha256": source_sha256,
+        "source_bytes": source_stat[2],
         "format": suffix.lstrip("."),
         "json_root_prefix": prefix_used,
         "total_records": total,

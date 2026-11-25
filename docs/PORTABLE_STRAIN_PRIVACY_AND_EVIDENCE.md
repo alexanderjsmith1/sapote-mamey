@@ -10,21 +10,20 @@ checked and kept for your records.
 
 ## Privacy profile
 
-Make new folders for your files and copy the examples into them. Do this once. From
-the program folder:
+Run this from your project directory. Set `bundle` to the absolute path of the
+installed Sapote–Mamey folder so your working copies stay with your project.
 
 ```bash
-mkdir privacy evidence && \
-cp -n examples/privacy/strain_privacy_profile.example.json privacy/strain_privacy_profile.json && \
-cp -n examples/privacy/strain_evidence_registry.example.tsv evidence/strain_evidence_registry.tsv
+bundle="/ABS/sapote-mamey"
+mkdir -p privacy evidence
+test -e privacy/strain_privacy_profile.json ||
+  cp -n "$bundle/examples/privacy/strain_privacy_profile.example.json" privacy/strain_privacy_profile.json
+test -e evidence/strain_evidence_registry.tsv ||
+  cp -n "$bundle/examples/privacy/strain_evidence_registry.example.tsv" evidence/strain_evidence_registry.tsv
 ```
 
-`mkdir` without `-p` stops with `File exists` when either folder is already there, and
-the copies then do not run. That protects a profile or registry you have already edited.
-`cp -n` also refuses to replace an existing file. If you see `File exists`, keep your
-files and skip this step; copy an example to a new name only if you want a fresh start.
-The first folder may have been created before `mkdir` encountered the existing second
-folder. Inspect both paths before retrying, and use fresh names when needed.
+Existing folders are fine. The copy commands leave any existing profile or registry
+in place. Rerun this step to copy an example for a missing file.
 
 Open `privacy/strain_privacy_profile.json` and replace the example strain names and
 tier names with yours. A tier with `"public_export": true` is `PUBLIC`. Every other
@@ -37,7 +36,7 @@ not list takes the default tier.
 Add the profile to your `run` command from the [first run](reader/01_FIRST_RUN.md):
 
 ```bash
-python mamey_run.py run --strain EXAMPLE --input-zip ~/Downloads/EXAMPLE.zip \
+python3 "$bundle/mamey_run.py" run --strain EXAMPLE --input-zip ~/Downloads/EXAMPLE.zip \
   --privacy-profile privacy/strain_privacy_profile.json
 ```
 
@@ -45,8 +44,8 @@ The profile decides the release label. The `--strain` value must equal a profile
 `strain_id` to take that strain's tier. If you add `--release PUBLIC` to a private tier,
 the override is refused. The run prints `[release] PUBLIC override refused by the supplied privacy
 authority; tagged PRIVATE.`, records the reason `public_override_refused_by_profile`
-in the `release_decision` block of the package's `manifest.json`, and still finishes.
-`--release PRIVATE` always wins. The label does not remove anything from the files.
+in the `release_decision` block of `manifest.json` when it writes the package. The
+analysis continues with the private label. `--release PRIVATE` always wins. The label does not remove anything from the files.
 
 ## Evidence registry
 
@@ -67,14 +66,15 @@ Edit `evidence/strain_evidence_registry.tsv`. Replace the example `strain_id` an
 Check both files:
 
 ```bash
-python tools/validate_portfolio_registry.py \
+python3 "$bundle/tools/validate_portfolio_registry.py" \
   --privacy-profile privacy/strain_privacy_profile.json \
   --evidence-registry evidence/strain_evidence_registry.tsv
 ```
 
-With the example files, it prints JSON that ends with `"status": "PASS"` for the
-profile and for `evidence`, and exits `0`. A problem prints the failing check and
-exits nonzero.
+With the example files, it exits `0` and prints JSON with top-level `status: PASS`
+and `evidence.status: PASS`. Under `evidence`, it reports seven records, four
+materials and two assays. A validation failure prints the failing check to
+standard error and exits `2`.
 
 The check covers required fields, unique IDs, allowed state words, parent links,
 profile tiers, and material-to-strain agreement. It rejects parent cycles and

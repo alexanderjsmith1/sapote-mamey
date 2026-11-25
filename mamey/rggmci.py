@@ -1353,7 +1353,7 @@ def compute_rggmci(bgcs: list[BGCRecord], reference_map: dict[str, Any],
         else:
             override_note = ""
 
-        # ── Phase 4 gate (v9.7.352, AMBER_CORRECTNESS FIX 2): enforce the RG-GMCI two-proof rule ──
+        # ── Phase 4 gate (v9.7.352, two-proof fix): enforce the RG-GMCI two-proof rule ──
         # Governing principle (project memory `rggmci-two-proof`): a rescue needs homology geometry
         # (PROOF 1 — already gated by _geometry_gate/_product_class_gate/R1-R3 above) AND biosynthetic-
         # logic complementarity (PROOF 2 = subject_tiling_verdict). Until this cut the verdict was

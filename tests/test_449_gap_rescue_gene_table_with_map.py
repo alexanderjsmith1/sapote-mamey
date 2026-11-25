@@ -37,7 +37,7 @@ def test_location_column_names_contig_shared_protein_and_split():
         {"reference_gene": "1", "name": "r1", "status": "PRESENT_IN_CORE", "best_locus": "c1_1", "best_protein": "q1",
          "best_len_aa": "300", "best_contig": "NODE_1_length_9", "best_identity_pct": "80"},
         {"reference_gene": "2", "name": "r2", "status": "PRESENT_IN_CORE", "best_locus": "c1_1", "best_protein": "q1",
-         "best_len_aa": "300", "best_contig": "NODE_1_length_9", "best_identity_pct": "55"},
+         "best_len_aa": "300", "best_contig": "NODE_1_length_9", "best_identity_pct": "70"},  # within 15 points of r1 (ruling 696)
         {"reference_gene": "3", "name": "r3", "status": "MISSING_FOUND_CLEAR", "best_locus": "c1_9", "best_protein": "q9",
          "best_len_aa": "200", "best_contig": "NODE_1_length_9", "best_region_identity": "T / NODE_1_length_9 (no antiSMASH region)",
          "partner_verdict": "SINGLE_GENE", "best_identity_pct": "60"},
@@ -96,7 +96,7 @@ def test_only_clear_splits_read_split_across():
 def test_shared_protein_primary_is_the_reciprocal_best_row():
     # the map draws only the reciprocal-best row of a shared protein, so the note goes on the other row
     rows = [{"reference_gene": "1", "name": "narC", "status": "PRESENT_IN_CORE", "best_locus": "c94_18", "best_protein": "q",
-             "best_len_aa": "3050", "best_contig": "NODE_94_length_9", "best_identity_pct": "46.9", "reciprocal_best": "False"},
+             "best_len_aa": "3050", "best_contig": "NODE_94_length_9", "best_identity_pct": "66.9", "reciprocal_best": "False"},
             {"reference_gene": "2", "name": "narA", "status": "PRESENT_IN_CORE", "best_locus": "c94_18", "best_protein": "q",
              "best_len_aa": "3050", "best_contig": "NODE_94_length_9", "best_identity_pct": "75.1", "reciprocal_best": "True"}]
     t = gt.table_rows(rows, [], "T / NODE_94_length_9 / region001 / BGC050", {}, {})

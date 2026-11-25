@@ -9,12 +9,15 @@ Claim-safety is preserved where it actually operates: the analysis documents, th
 operator, and the fact that the figure reports calls and deposited metadata rather than conclusions.
 
 Usage:
+    python tools/caption_guard.py <caption.md> [...]
     from caption_guard import check_caption, CaptionGovernanceError
     check_caption(text)                      # raises on a violation
     check_caption(text, raises=False)        # returns the list of findings
 """
 from __future__ import annotations
 
+import argparse
+from html import unescape
 import re
 import sys
 from pathlib import Path
@@ -47,7 +50,7 @@ _WS = re.compile(r"\s+")
 
 
 def _normalise(text: str) -> str:
-    return _WS.sub(" ", (text or "")).lower()
+    return _WS.sub(" ", unescape(text or "")).lower()
 
 
 def check_caption(text: str, *, raises: bool = True) -> list[tuple[str, str]]:
@@ -62,6 +65,27 @@ def check_caption(text: str, *, raises: bool = True) -> list[tuple[str, str]]:
         detail = "; ".join(f"{p!r} ({w})" for p, w in found)
         raise CaptionGovernanceError(f"CAPTION_GOVERNANCE_PROSE: {detail}")
     return found
+
+
+def flatten_md(md: str) -> list[str]:
+    """Markdown to plain band lines: keeps the words, drops heading marks, bold, italic, code and links."""
+    out: list[str] = []
+    for line in md.splitlines():
+        s = line.strip()
+        if not s:
+            if out and out[-1] != "":
+                out.append("")
+            continue
+        if s.startswith("#"):
+            s = s.lstrip("#").strip()
+        s = re.sub(r"\*\*(.+?)\*\*", r"\1", s)
+        s = re.sub(r"(?<![*\w])\*(?=\S)(.+?)(?<=\S)\*(?![*\w])", r"\1", s)   # *italic* (species names); a leading "* item" is left for the list rule
+        s = re.sub(r"`(.+?)`", r"\1", s)
+        s = re.sub(r"\[(.+?)\]\((.+?)\)", r"\1", s)
+        if s[:1] in "-*":
+            s = s[1:].strip()
+        out.append(s)
+    return [s for s in out if s] or ["(caption)"]
 
 
 def scan_paths(paths, *, strict: bool = True) -> dict[str, list[tuple[str, str]]]:
@@ -83,9 +107,32 @@ def scan_paths(paths, *, strict: bool = True) -> dict[str, list[tuple[str, str]]
                 raise CaptionUnreadableError(f"CAPTION_UNREADABLE: {p}: {exc}") from exc
             unreadable.append((str(p), f"unreadable, not checked: {exc}"))
             continue
-        hits = check_caption(text, raises=False)
+        hits = check_caption(" ".join(flatten_md(text)), raises=False)
         if hits:
             out[str(p)] = hits
     if unreadable:
         out["__unreadable__"] = unreadable
     return out
+
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("captions", type=Path, nargs="+")
+    args = parser.parse_args(argv)
+    findings = scan_paths((path.absolute() for path in args.captions), strict=False)
+    for path, hits in findings.items():
+        if path == "__unreadable__":
+            for unreadable, message in hits:
+                sys.stderr.write(f"CAPTION_UNREADABLE: {unreadable}: {message}\n")
+            continue
+        for phrase, reason in hits:
+            sys.stderr.write(f"CAPTION_GOVERNANCE_PROSE: {path}: {phrase!r} ({reason})\n")
+    if findings:
+        return 2
+    sys.stdout.write(f"checked {len(args.captions)} caption file(s)\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

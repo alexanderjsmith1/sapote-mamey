@@ -1,5 +1,6 @@
 """Renderer stamps: bundle renderers write their name into saved figures; the checker reads it back."""
 from __future__ import annotations
+import ast
 import re, shutil, subprocess, sys
 from pathlib import Path
 import pytest
@@ -49,7 +50,6 @@ UNSTAMPED_RENDERERS = {
     "tools/build_figures.py",
     "tools/build_normalization_matrix.py",
     "tools/build_overview_figures.py",
-    "tools/build_panel_figure.py",
     "tools/build_pangenome.py",
     "tools/build_size_profile.py",
     "tools/build_subset_panel.py",
@@ -59,9 +59,6 @@ UNSTAMPED_RENDERERS = {
     "tools/cluster_relate.py",
     "tools/gene_synteny_map.py",
     "tools/gene_topology.py",
-    "tools/ggtree_placement.R",
-    "tools/ggtree_placement_bioassay.R",
-    "tools/ggtree_placement_hostcolour.R",
     "tools/phylo_place.py",
     "tools/placement_figure.py",
     "tools/plot_examples.py",
@@ -71,9 +68,7 @@ UNSTAMPED_RENDERERS = {
     "tools/render_dapr_boards.py",
     "tools/render_gcf_synteny_tree.py",
     "tools/render_placement_COLOR_STRIPS.R",
-    "tools/render_screening_exploration.R",
     "tools/render_tree_COLOR_STRIPS.R",
-    "tools/sapote_bioassay_figure.R",
     "tools/sapote_pub_layout.R",
     "tools/strain_slides.py",
     "tools/strain_slides_pcoa.py",
@@ -92,7 +87,13 @@ def _renderers():
         if p.suffix in (".py", ".R") and p.is_file() and rel.parts[0] not in ("tests", "wheels", "examples")                 and "__pycache__" not in rel.parts:
             s = p.read_text(errors="replace")
             if SAVES.search(s):
-                yield str(rel), any(k in s for k in STAMPS)
+                stamp_scope = s
+                if rel.as_posix() == "tools/phylo_place.py":
+                    # The R strip wrapper stamps separately from the direct Python tree export.
+                    direct_tree = next(node for node in ast.parse(s).body
+                                       if isinstance(node, ast.FunctionDef) and node.name == "_render_tree")
+                    stamp_scope = ast.get_source_segment(s, direct_tree)
+                yield str(rel), any(k in stamp_scope for k in STAMPS)
 
 def test_every_renderer_stamps_or_is_listed():
     found = dict(_renderers())
@@ -141,14 +142,15 @@ def test_png_stamp_replaces_matplotlib_software_once(tmp_path, fig):
     meta = cfp.png_text(p)
     assert meta["Software"] == "Sapote-Mamey two" and p.read_bytes().count(b"Software\x00") == 1
 
-def test_caption_copy_follows_its_plot(tmp_path, fig):
+def test_caption_copy_requires_more_than_a_sibling_name(tmp_path, fig):
     plot = tmp_path / "F1_plot_only.png"; fig.savefig(plot, metadata=savefig_metadata(plot, "unit_test"))
     fig.savefig(tmp_path / "F1_with_caption.png")  # an unstamped caption copy
     v = {r["path"]: r["verdict"] for r in cfp.check(tmp_path)}
     assert v["F1_with_caption.png"] == "PLAIN_MPL"  # a matplotlib stamp is not inherited
     (tmp_path / "F1_with_caption.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     v = {r["path"]: r["verdict"] for r in cfp.check(tmp_path)}
-    assert v["F1_with_caption.png"] == "PASS_DERIVED"
+    assert v["F1_with_caption.png"] == "UNKNOWN"
+    assert cfp.main([str(tmp_path), "--strict"]) == 1
 
 def test_caption_band_stamps_its_outputs(tmp_path, fig):
     pytest.importorskip("PIL")
@@ -156,8 +158,39 @@ def test_caption_band_stamps_its_outputs(tmp_path, fig):
     plot = tmp_path / "F2_plot_only.png"; fig.savefig(plot, dpi=300, metadata=savefig_metadata(plot, "unit_test"))
     cap = tmp_path / "cap.md"; cap.write_text("**Figure 2.** Test caption.\n")
     caption_band.add_band(plot, cap, tmp_path)
-    for n in ("F2_with_caption.png", "F2_with_caption.pdf"):
-        assert cfp.stamp(tmp_path / n)[0] == "PASS", n
+    names = ("F2_with_caption.png", "F2_with_caption.pdf")
+    for name in names:
+        assert cfp.stamp(tmp_path / name)[0] == "PASS"
+    by_name = {row["path"]: row for row in cfp.check(tmp_path)}
+    assert all(by_name[name]["verdict"] == "PASS_DERIVED" for name in names)
+    assert cfp.main([str(tmp_path), "--strict"]) == 0
+
+    plot.rename(tmp_path / "moved.png")
+    by_name = {row["path"]: row for row in cfp.check(tmp_path)}
+    assert all(by_name[name]["verdict"] == "PASS" for name in names)
+    assert all("source binding unverified" in by_name[name]["evidence"] for name in names)
+
+    fig.savefig(plot, dpi=100, metadata=savefig_metadata(plot, "unit_test"))
+    by_name = {row["path"]: row for row in cfp.check(tmp_path)}
+    assert all(by_name[name]["verdict"] == "UNKNOWN" for name in names)
+    assert all("SHA-256 mismatch: F2_plot_only.png" in by_name[name]["evidence"] for name in names)
+    (tmp_path / "moved.png").replace(plot)
+
+    cap_sidecar = tmp_path / "F2_CAPTION.md"
+    cap_sidecar.write_text("A later caption version.")
+    by_name = {row["path"]: row for row in cfp.check(tmp_path)}
+    assert all(by_name[name]["verdict"] == "UNKNOWN" for name in names)
+    assert all("SHA-256 mismatch" in by_name[name]["evidence"] for name in names)
+    assert cfp.main([str(tmp_path), "--strict"]) == 1
+
+def test_malformed_caption_binding_is_not_treated_as_legacy(tmp_path):
+    evidence = "Software=Sapote-Mamey caption_band source_sha256=incomplete"
+    assert cfp.caption_binding(tmp_path / "case_with_caption.png", evidence, {})[0] == "UNKNOWN"
+
+
+def test_strict_does_not_pass_an_empty_folder(tmp_path):
+    assert cfp.main([str(tmp_path), "--strict"]) == 1
+
 
 def test_strict_exit_code(tmp_path, fig):
     fig.savefig(tmp_path / "a.png")

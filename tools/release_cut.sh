@@ -38,6 +38,9 @@ if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
 Use an explicitly authorized disposable cut source. Source preparation changes
 identity/generated metadata; every changed source requires new validation.
 
+Tiers: unset CUT_TIERS for CODE. Empty or whitespace-only selections are refused
+before source preparation.
+
 Tests: default monolithic baseline and final configured slow/network suite.
 Set RELEASE_PYTEST_MODE=partitioned for source-bound serial receipts/resume.
 Do not set ambient PYTEST_ADDOPTS. Optional --skip-tests requires both an absolute
@@ -81,6 +84,10 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 [[ "$LETTER" =~ ^[a-z]$ ]] || die "build letter must be one lowercase letter"
+if [[ -n "${CUT_TIERS+x}" && ! "$CUT_TIERS" =~ [^[:space:]] ]]; then
+  die "CUT_TIERS must select at least one tier; unset it for CODE or supply an explicit supported tier list."
+fi
+CUT_TIERS="${CUT_TIERS:-code}"
 [[ -z "${PYTEST_ADDOPTS:-}" ]] || die "PYTEST_ADDOPTS overrides the release test profile; unset it and retry before source preparation."
 REGISTRY_ARGS=()
 if [[ -n "$SYNTHETIC_REGISTRY$SYNTHETIC_REGISTRY_SHA256$SYNTHETIC_GUARD_SHA256$SYNTHETIC_ALLOWLIST_SHA256" ]]; then
@@ -362,8 +369,6 @@ say "gate: strict repository health"
 }
 
 build_tiers(){
-CUT_TIERS="${CUT_TIERS:-code}"
-[[ "$CUT_TIERS" =~ [^[:space:]] ]] || die "CUT_TIERS must select at least one tier; unset it for CODE or supply an explicit supported tier list."
 registry_preflight
 say "cut the CODE tier ($CUT_TIERS) -> $OUT"
 export BUILD_STAMP="$STAMP" SKIP_INTIER_PYTEST=1

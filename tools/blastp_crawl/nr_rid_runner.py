@@ -63,6 +63,12 @@ BASE = BR / os.environ.get("RID_BASE", "_NR_RID")
 XMLDIR = BASE / "xml"
 RESDIR = BASE / "results"
 LEDGER = BASE / "_ledger.csv"
+# Per-protein ledger: one appended row per protein each time its search changes state, so a count can
+# separate never sent, sent and waiting, fetched with hits, fetched with no hits, and failed.
+# tools/blastp_protein_ledger.py reads it. Keyed by the SHA-256 of the protein's residues (upper case).
+PROTEIN_LEDGER = BASE / "_protein_ledger.csv"
+PROTEIN_LEDGER_COLS = ["protein_sha256", "query_title", "query_file", "rid", "state", "time", "note"]
+PROTEIN_STATES = ("sent", "fetched_hits", "fetched_no_hits", "failed")
 LOG = BASE / "_run.log"
 URL = "https://blast.ncbi.nlm.nih.gov/Blast.cgi"
 UA = "SapoteMamey-nr-runner/1.0 (polite serial cohort BLASTp)"
@@ -108,6 +114,56 @@ def _heartbeat_failed(exc: Exception) -> None:
 FLAGSHIP = [s.strip() for s in os.environ.get("RID_PRIORITY", "").split(",") if s.strip()]
 
 # ── held RIDs, pacing and query checks (v9.7.443) ────────────────────────────────
+FIRST_CHECK_MIN, FIRST_CHECK_MAX = 60.0, 8 * 3600.0
+
+
+def first_check_after(rtoe) -> float:
+    """Seconds after submission before a RID's first status check. NCBI returns RTOE, its own estimate of
+    when the search will finish, with every RID. Checking before then only asks "is it done?" of a search
+    NCBI has already said is not. The first check waits for RTOE (at least 60 s, at most 8 h, so a wrong
+    estimate cannot strand a search); later checks follow poll_interval. A missing or unreadable RTOE
+    gives the 60 s floor, the earlier behaviour."""
+    try:
+        est = float(rtoe or 0)
+    except (TypeError, ValueError):
+        est = 0.0
+    return min(FIRST_CHECK_MAX, max(FIRST_CHECK_MIN, est))
+
+
+# Fleet status-check spacing: NCBI asks for about one request per 10 s from one user. Each lane keeps
+# STATUS_GAP_FLEET seconds times the number of live runners between its own status checks, so the
+# fleet together stays near that rate even when a restart finds every resumed RID due at once.
+STATUS_GAP_FLEET = float(os.environ.get("RID_STATUS_GAP_FLEET", "10"))
+_GAP = {"t": 0.0, "n": 1}
+
+
+def status_gap() -> float:
+    """Seconds this lane waits between two status checks: STATUS_GAP_FLEET x live runners (count refreshed
+    once a minute, same count as the submit pacing)."""
+    if time.time() - _GAP["t"] >= 60:
+        _GAP["t"] = time.time(); _GAP["n"] = live_runner_count()
+    return STATUS_GAP_FLEET * max(1, _GAP["n"])
+
+
+# ClusteredNR searches either return within a few minutes or sit for hours (measured 21 Nov: 60 of 60 results back in
+# 4.1 min or less, median 2.1 min; the rest still waiting after 10 min to 2 h). Polling the slow ones every minute and then
+# every 5 minutes spent most of a lane's requests on searches that were not going to finish. A ClusteredNR lane now makes its
+# first check CLNR_FIRST seconds after submission and, once a search is older than CLNR_QUIET_AFTER seconds, checks it only
+# every CLNR_QUIET_GAP seconds. Other databases are unchanged.
+CLNR_FIRST = float(os.environ.get("RID_CLNR_FIRST_CHECK", "150"))
+CLNR_QUIET_AFTER = float(os.environ.get("RID_CLNR_QUIET_AFTER", "300"))
+CLNR_QUIET_GAP = float(os.environ.get("RID_CLNR_QUIET_GAP", "3600"))
+
+
+def clnr_hold(age_s: float, last_poll: float) -> bool:
+    """True when a ClusteredNR RID should not be checked yet under the quiet-polling rule."""
+    if DATABASE != "nr_cluster_seq":
+        return False
+    if not last_poll:
+        return age_s < CLNR_FIRST
+    return age_s >= CLNR_QUIET_AFTER and time.time() - last_poll < CLNR_QUIET_GAP
+
+
 def poll_interval(age_s: float, errors: int = 0) -> float:
     """Seconds between status checks for a RID of this age. Normal RIDs return in about a
     minute and are checked every 60 s as before; a RID that has waited longer is checked less
@@ -211,6 +267,33 @@ class RetrievalUnverified(ValueError):
 
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def protein_sha(seq: str) -> str:
+    """SHA-256 of a protein's residues: letters only, upper case (stop symbols and spacing removed)."""
+    return _sha(re.sub(r"[^A-Za-z]", "", seq).upper().encode())
+
+
+def record_proteins(fasta_text: str, key: str, rid: str, state, note: str = "") -> int:
+    """Append one row per protein in a query to the per-protein ledger. `state` is one of PROTEIN_STATES,
+    or a dict {query title: state} when proteins of one query end differently. Returns rows written."""
+    rows = []
+    for head, seq in read_fasta(fasta_text):
+        st = state.get(head, "failed") if isinstance(state, dict) else state
+        if st not in PROTEIN_STATES:
+            raise ValueError(f"unknown protein state {st!r}")
+        rows.append({"protein_sha256": protein_sha(seq), "query_title": head, "query_file": key, "rid": rid,
+                     "state": st, "time": now_iso(), "note": note})
+    if not rows:
+        return 0
+    BASE.mkdir(parents=True, exist_ok=True)
+    new = not PROTEIN_LEDGER.exists() or PROTEIN_LEDGER.stat().st_size == 0
+    with open(PROTEIN_LEDGER, "a", newline="") as fh:
+        w = SafeDictWriter(fh, fieldnames=PROTEIN_LEDGER_COLS)
+        if new:
+            w.writeheader()
+        w.writerows(rows)
+    return len(rows)
 
 
 def _atomic_bytes(path: Path, data: bytes):
@@ -439,7 +522,7 @@ def parse_xml2(xml: str, strain: str, bgc: str, meta: dict, *, expected_queries=
         for hit in search.iter("Hit"):
             if hit.find("hsps") is None or not list(hit.iter("Hsp")):
                 raise RetrievalUnverified("Hit missing HSP structure")
-            required = ("accession", "bit-score", "evalue", "identity", "align-len")
+            required = _prepare_hit(hit)
             if any(not any(n.tag == tag and n.text for n in hit.iter()) for tag in required):
                 raise RetrievalUnverified("Hit missing required result field")
             for hsp in hit.iter("Hsp"):
@@ -474,7 +557,7 @@ def parse_xml2(xml: str, strain: str, bgc: str, meta: dict, *, expected_queries=
         hits = []
         for hb in R_HIT.finditer(block):
             h = hb.group(1)
-            acc = R_ACC.search(h); sci = R_SCI.search(h); ti = R_TITLE.search(h)
+            acc, sci, ti = _subject_fields(h)
             bits = R_BITS.search(h); ev = R_EVAL.search(h)
             idn = R_IDENT.search(h); pos = R_POS.search(h); al = R_ALEN.search(h)
             if not (acc and bits and al): continue
@@ -616,6 +699,8 @@ def requeue_unknown(led: dict, key: str, faa: Path, todo: list, requeued: set) -
     loop. Returns True when the file was requeued.
     """
     led[key]["status"] = "expired"
+    if faa.is_file():
+        record_proteins(faa.read_text(errors="replace"), key, led[key].get("rid", ""), "failed", "RID unknown to NCBI")
     if key in requeued:
         led[key]["note"] = "RID UNKNOWN"
         return False
@@ -768,6 +853,7 @@ def _run_lane(args):
     poll_errs = {}         # rid -> consecutive status-poll error count (reset on any success)
     unknown_requeued = set()  # keys already resent once in this run after RID UNKNOWN
     requests = []          # epoch of every submit and status check, for the hourly rate line
+    last_status_at = 0.0   # time of this lane's last status check (status_gap)
     last_rate_log = time.time()
     # Failed retrieval retries the same RID; only a bound complete XML roster is admitted.
     # RESUME: re-poll live RIDs from a previous/other run instead of resubmitting them.
@@ -835,7 +921,8 @@ def _run_lane(args):
                 led[key] = {"strain": strain, "bgc": bgc, "file": key, "rid": "", "rtoe": 0,
                             "submit_iso": now_iso(), "status": "submit_failed_parked",
                             "fetch_iso": "", "note": f"not submitted: {why}"}
-                save_ledger(led); pending = None; last_submit = 0.0
+                save_ledger(led); record_proteins(text, key, "", "failed", f"not submitted: {why}")
+                pending = None; last_submit = 0.0
                 log(f"  PARKED {key} before submit: {why}")
                 continue
             requests.append(nowt)
@@ -851,7 +938,7 @@ def _run_lane(args):
                             "query_roster": json.dumps([h for h, _ in read_fasta(text)]), "database": DATABASE,
                             "fetch_iso": "",
                             "note": ""}
-                save_ledger(led)
+                save_ledger(led); record_proteins(text, key, rid, "sent")
                 log(f"  submitted {key} -> RID {rid} (rtoe~{rtoe}s) [{submitted} sent, {len(inflight)} in-flight]")
             else:
                 # submit failure (usually network). Back off and retry the SAME file — a transient
@@ -863,7 +950,7 @@ def _run_lane(args):
                     led[key] = {"strain": strain, "bgc": bgc, "file": key, "rid": "",
                                 "rtoe": 0, "submit_iso": now_iso(), "status": "submit_failed_parked",
                                 "fetch_iso": "", "note": f"parked after {submit_fails[key]} submit fails"}
-                    save_ledger(led)
+                    save_ledger(led); record_proteins(text, key, "", "failed", f"parked after {submit_fails[key]} submit fails")
                     log(f"  PARKED {key} after {submit_fails[key]} submit failures (poison pill — NCBI "
                         f"persistently refused it); skipping so the lane advances. Re-try it manually.")
                     pending = None; consec_err = 0; next_submit_ok = 0.0   # advance to the next file
@@ -883,11 +970,18 @@ def _run_lane(args):
                 # automatically; resubmitting is what makes a slow service slower.
                 led[key]["status"] = "unsure"
                 led[key]["note"] = f"no result after {age/3600:.1f} h; operator to check or resubmit"
-                save_ledger(led); del inflight[rid]; poll_errs.pop(rid, None); failed += 1
+                save_ledger(led); record_proteins(faa.read_text(errors="replace"), key, rid, "failed", led[key]["note"])
+                del inflight[rid]; poll_errs.pop(rid, None); failed += 1
                 log(f"  UNSURE {key} RID {rid}: no result after {age/3600:.1f} h — left for the operator")
                 continue
+            if not last_poll and age < first_check_after(led[key].get("rtoe")):
+                continue   # NCBI's own estimate (RTOE) has not passed yet: no status check
             if time.time() - last_poll < poll_interval(age, poll_errs.get(rid, 0)): continue
+            if clnr_hold(age, last_poll): continue   # ClusteredNR quiet polling: first check late, slow searches hourly
+            if time.time() - last_status_at < status_gap():
+                continue   # spacing between this lane's status checks; the RID stays due for the next pass
             inflight[rid][1] = time.time()
+            last_status_at = time.time()
             requests.append(time.time())
             try:
                 st = status(rid)
@@ -916,7 +1010,10 @@ def _run_lane(args):
                     if led[key].get("database") != DATABASE or not roster or not faa.is_file() or not led[key].get("query_sha256") or _sha(faa.read_bytes()) != led[key]["query_sha256"]:
                         led[key]["status"] = "query_unbound"
                         led[key]["note"] = "retrieval held: local submitted query digest unavailable or changed"
-                        save_ledger(led); del inflight[rid]
+                        save_ledger(led)
+                        if faa.is_file():
+                            record_proteins(faa.read_text(errors="replace"), key, rid, "failed", led[key]["note"])
+                        del inflight[rid]
                         continue
                     if roster != [head for head, _ in read_fasta(faa.read_text())]:
                         raise RetrievalUnverified("submitted roster differs from bound local query")
@@ -939,6 +1036,9 @@ def _run_lane(args):
                     led[key]["status"] = "fetched"; led[key]["fetch_iso"] = now_iso()
                     led[key]["note"] = f"{len(rows)} rows; " + evidence["status"]
                     save_ledger(led); fetched += 1; del inflight[rid]
+                    record_proteins(faa.read_text(errors="replace"), key, rid,
+                                    {q["title"]: ("fetched_hits" if q["status"] == "HITS" else "fetched_no_hits")
+                                     for q in evidence["query_states"]})
                     log(f"  READY  {key} RID {rid}: {len(rows)} rows staged [{fetched} fetched]")
                 except Exception as e:
                     # A transport failure may be transient; a body that arrived but cannot be
@@ -961,7 +1061,8 @@ def _run_lane(args):
                         led[key]["status"] = "unsure"
                         led[key]["note"] = (f"result unreadable after {tries} downloads: {type(e).__name__}: "
                                             f"{str(e)[:100]}; raw responses kept in xml/; operator to check")
-                        save_ledger(led); del inflight[rid]; poll_errs.pop(rid, None); failed += 1
+                        save_ledger(led); record_proteins(faa.read_text(errors="replace"), key, rid, "failed", led[key]["note"])
+                        del inflight[rid]; poll_errs.pop(rid, None); failed += 1
                         log(f"  HELD   {key} RID {rid}: result unreadable after {tries} downloads; "
                             f"left for the operator")
             elif st in ("UNKNOWN",):
@@ -1116,6 +1217,35 @@ def main():
     if args.cmd == "rebuild": return cmd_rebuild()
     if args.cmd == "coverage": return cmd_coverage()
     return cmd_run(args)
+
+
+# Recover an accession only from the same descriptor as the emitted subject text.
+R_ID_ACC = re.compile(r"^[a-z]{2,4}\|([A-Za-z0-9_]+)(?:\.\d+)?\|")
+
+
+def _prepare_hit(hit):
+    required = ("accession", "bit-score", "evalue", "identity", "align-len")
+    descriptions = list(hit.iter("HitDescr"))
+    for descr in descriptions:
+        accession = descr.find("accession")
+        if accession is not None and accession.text:
+            return required
+        hid = descr.find("id")
+        match = R_ID_ACC.match((hid.text or "").strip()) if hid is not None else None
+        if match:
+            if accession is None:
+                accession = ET.SubElement(descr, "accession")
+            accession.text = match.group(1)
+            return required
+    if descriptions:
+        raise RetrievalUnverified("Hit missing required result field")
+    return required
+
+
+def _subject_fields(hit_xml):
+    descriptions = [d.group(1) for d in re.finditer(r"<HitDescr(?:\s[^>]*)?>(.*?)</HitDescr>", hit_xml, re.DOTALL)]
+    descriptor = next((d for d in descriptions if R_ACC.search(d)), "") if descriptions else hit_xml
+    return R_ACC.search(descriptor), R_SCI.search(descriptor), R_TITLE.search(descriptor)
 
 
 if __name__ == "__main__":

@@ -53,7 +53,7 @@ HOST_GROUPS: tuple[str, ...] = ("Bumblebees", "Honeybees", "Other bees", "Wasps"
 HOST_GROUP_COLOURS: dict[str, str] = {
     "Bumblebees": "#2F5DA8", "Honeybees": "#C0973F", "Other bees": "#7E5AA2", "Wasps": "#2E8B84",
 }
-HOST_GROUP_AXIS_LABEL = "host group (as deposited)"
+HOST_GROUP_AXIS_LABEL = "Host group (as deposited)"
 
 MATERIALS: dict[str, str] = {
     "crude": "crude extracts", "fraction": "fractions", "pooled": "crude extracts and fractions pooled",
@@ -69,6 +69,15 @@ DRAWING_CALLS = frozenset({
     "xlabel", "ylabel", "legend", "set_label", "table",
 })
 _R_DRAWING_LINE = re.compile(r"caption|ggtitle|labs\(|subtitle|annotate|mtext|title\s*=")
+
+# Titles (figure, panel, axis and legend titles) start with a capital letter (house rule 13). Calls whose first argument
+# is a title, and the keyword names that carry one. A title may start lower case when its first word is a name written
+# that way by convention (TITLE_LOWER_START_OK) or is not a letter (an italic $...$ or *...* name, a number).
+TITLE_CALLS = frozenset({"suptitle", "set_title", "title", "set_xlabel", "set_ylabel", "xlabel", "ylabel"})
+TITLE_KEYWORDS = frozenset({"title", "label", "xlabel", "ylabel", "t"})
+TITLE_LOWER_START_OK = ("smCOG", "dDDH", "antiSMASH", "iBGC", "pH", "tRNA", "rRNA", "mRNA", "iTOL", "nr ", "nr)", "nr/")
+_R_TITLE_LINE = re.compile(r"ggtitle\(|labs\(|xlab\(|ylab\(|guide_legend\(|guide_colou?rbar\(")   # R plot-title calls only
+_R_TITLE = re.compile(r"""(?:ggtitle|xlab|ylab)\(\s*["']([^"']+)|\b(?:title|x|y)\s*=\s*["']([^"']+)""")
 _SVG_TEXT = re.compile(r"<text\b[^>]*>(.*?)</text>", re.S | re.I)
 _TAG = re.compile(r"<[^>]+>")
 
@@ -147,11 +156,44 @@ def check_folder(folder, *, bioassay: bool = False) -> list[dict]:
     return out
 
 
-def scan_source(root) -> list[dict]:
+def title_starts_lower(text: str) -> bool:
+    """True when a title starts with a lower-case letter that is not an allowed lower-case name (house rule 13)."""
+    t = text.lstrip()
+    allowed = any(t.startswith(prefix) and (len(t) == len(prefix) or not prefix[-1].isalpha() or
+                  not t[len(prefix)].isalpha() or
+                  (prefix == "smCOG" and t[len(prefix)].isdigit()))
+                  for prefix in TITLE_LOWER_START_OK)
+    return bool(t) and t[0].islower() and not allowed
+
+
+def _title_text(node) -> list[str]:
+    """Literal title strings of one drawing call: the first positional argument of a title call, and title keywords.
+    For an f-string, its leading literal part."""
+    def lead(v):
+        if isinstance(v, ast.Constant) and isinstance(v.value, str):
+            return v.value
+        if isinstance(v, ast.JoinedStr) and v.values and isinstance(v.values[0], ast.Constant):
+            return str(v.values[0].value)
+        return None
+    f = node.func
+    name = f.attr if isinstance(f, ast.Attribute) else (f.id if isinstance(f, ast.Name) else "")
+    out = []
+    if name in TITLE_CALLS and node.args:
+        out.append(lead(node.args[0]))
+    # Artist labels name legend entries; they are not figure/axis/legend titles.
+    keywords = (TITLE_KEYWORDS if name in TITLE_CALLS else
+                {"title", "xlabel", "ylabel"} if name == "set" else
+                {"title"} if name == "legend" else set())
+    out += [lead(k.value) for k in node.keywords if k.arg in keywords]
+    return [t for t in out if t]
+
+
+def scan_source(root, *, titles: bool = False) -> list[dict]:
     """List strings that renderer code draws onto a figure and that the wording policy refuses.
 
     Only strings passed to a drawing call (matplotlib) or on an R title/caption/label line count.
-    A docstring or comment is not drawn, so it is not reported.
+    A docstring or comment is not drawn, so it is not reported. With titles=True it lists instead the literal titles
+    that start with a lower-case letter (house rule 13), as WARN TITLE_LOWER_CASE.
     """
     root = Path(root)
     hits: list[dict] = []
@@ -170,10 +212,16 @@ def scan_source(root) -> list[dict]:
                     continue
                 f = node.func
                 name = f.attr if isinstance(f, ast.Attribute) else (f.id if isinstance(f, ast.Name) else "")
-                if name not in DRAWING_CALLS:
+                if name not in DRAWING_CALLS and not (titles and name == "set"):
                     continue
                 strings = [s.value for s in ast.walk(node)
                            if isinstance(s, ast.Constant) and isinstance(s.value, str)]
+                if titles:
+                    for t in _title_text(node):
+                        if title_starts_lower(t):
+                            hits.append(_finding("WARN", f"{p.relative_to(root)}:{node.lineno}", "TITLE_LOWER_CASE",
+                                                 f"{name}(): {t[:60]!r} starts with a lower-case letter"))
+                    continue
                 found = check_caption(" ".join(strings), raises=False)
                 if found:
                     hits.append(_finding("ERROR", f"{p.relative_to(root)}:{node.lineno}", "DRAWN_WORDING",
@@ -185,6 +233,13 @@ def scan_source(root) -> list[dict]:
             hits.append(_finding("ERROR", str(p.relative_to(root)), "SOURCE_UNREADABLE", str(exc)))
             continue
         for i, line in enumerate(lines, 1):
+            if titles:
+                for m in (_R_TITLE.finditer(line) if _R_TITLE_LINE.search(line) else ()):
+                    t = m.group(1) or m.group(2)
+                    if title_starts_lower(t):
+                        hits.append(_finding("WARN", f"{p.relative_to(root)}:{i}", "TITLE_LOWER_CASE",
+                                             f"R: {t[:60]!r} starts with a lower-case letter"))
+                continue
             if _R_DRAWING_LINE.search(line):
                 found = check_caption(line, raises=False)
                 if found:
@@ -214,6 +269,9 @@ def main(argv=None) -> int:
     s = sub.add_parser("scan-source", help="list figure text drawn by renderer code that the wording policy refuses")
     s.add_argument("root")
     s.add_argument("--json", action="store_true")
+    t = sub.add_parser("scan-titles", help="list literal titles in renderer code that start with a lower-case letter (rule 13)")
+    t.add_argument("root")
+    t.add_argument("--json", action="store_true")
     o = sub.add_parser("pathogen-order", help="print the house pathogen order")
     o.add_argument("--drop-enterobacter", action="store_true")
     o.add_argument("--vertical", action="store_true")
@@ -223,8 +281,8 @@ def main(argv=None) -> int:
         sys.stdout.write("\n".join(order_pathogens(PATHOGEN_ORDER, drop_enterobacter=a.drop_enterobacter,
                                                    vertical=a.vertical)) + "\n")
         return 0
-    if a.cmd == "scan-source":
-        findings = scan_source(a.root)
+    if a.cmd in ("scan-source", "scan-titles"):
+        findings = scan_source(a.root, titles=a.cmd == "scan-titles")
         _write(findings, a.json)
         return 0          # an inventory for a ratchet, not a gate
     findings = [f for d in a.folders for f in check_folder(d, bioassay=a.bioassay)]

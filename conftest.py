@@ -47,3 +47,14 @@ def pytest_collection_modifyitems(config, items):
                 arial_present = _real_arial_present()
             if not arial_present:
                 item.add_marker(skip_arial)
+
+
+@pytest.fixture(autouse=True)
+def _restore_test_import_path():
+    """Keep runtime import-path changes local to the test that made them."""
+    import sys
+    before = list(sys.path)
+    try:
+        yield
+    finally:
+        sys.path[:] = before

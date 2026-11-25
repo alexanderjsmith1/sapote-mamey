@@ -137,27 +137,26 @@ def read_fasta(path):
 
 def summed_bitscores_vs_ref(assembly_fa, ref_fa, blastn, makeblastdb, tmp):
     """blastn every contig vs a db built from ref_fa; return dict contig_id -> summed bitscore."""
-    # A SPACE IN THIS PATH DEFEATS BLAST. `dbp` embedded the user-supplied --ref-target /
-    # --ref-contaminant filename; a reference named "AS78 assembly.fasta" made makeblastdb exit 1
-    # writing nothing and blastn exit 3 with empty stdout. Before `check=True` (the .415 draft) that
-    # parsed as "no hits" and every contig was KEPT on the GC rule alone — a decontamination tool
-    # certifying an assembly clean without doing the comparison. With `check=True` the same input now
-    # crashes the run instead, which is honest but still a failure the tool causes itself. The db stem
-    # is a fixed token inside the temp dir, so the user's filename never reaches a BLAST argument.
-    # Reproduced 2026-09-08 with this project's own binaries (BLAST+ 2.16.0).
-    dbp = os.path.join(tmp, "ref.db")
-    _mk = subprocess.run([makeblastdb, "-in", ref_fa, "-dbtype", "nucl", "-out", dbp],
-                         capture_output=True, text=True)
+    # Keep the database token relative to the working directory. The
+    # configured temporary directory can itself contain spaces.
+    dbp = "ref.db"
+    tmp = os.path.abspath(tmp)
+    if os.path.dirname(makeblastdb):
+        makeblastdb = os.path.abspath(makeblastdb)
+    if os.path.dirname(blastn):
+        blastn = os.path.abspath(blastn)
+    _mk = subprocess.run([makeblastdb, "-in", os.path.abspath(ref_fa), "-dbtype", "nucl", "-out", dbp],
+                         cwd=tmp, capture_output=True, text=True)
     if _mk.returncode != 0:
         # FAIL CLOSED with the tool's own words, not a bare CalledProcessError: the operator needs
         # makeblastdb's stderr to know whether the reference file, the path or the binary is at fault.
         raise RuntimeError(f"makeblastdb failed (rc={_mk.returncode}) for {ref_fa!r}: "
                            f"{(_mk.stderr or _mk.stdout).strip()[:300]}")
-    n = (_p16.blastdb_sequence_count(dbp, str(Path(blastn).with_name("blastdbcmd")))
+    n = (_p16.blastdb_sequence_count(dbp, str(Path(blastn).with_name("blastdbcmd")), tmp)
          or _p16.ALL_RECORDS_FALLBACK)
-    proc = subprocess.run([blastn, "-query", assembly_fa, "-db", dbp, "-task", "megablast",
+    proc = subprocess.run([blastn, "-query", os.path.abspath(assembly_fa), "-db", dbp, "-task", "megablast",
                            "-outfmt", "6 qseqid sseqid pident length bitscore", "-evalue", "1e-10",
-                           "-max_target_seqs", str(n)], capture_output=True, text=True, check=True)
+                           "-max_target_seqs", str(n)], cwd=tmp, capture_output=True, text=True, check=True)
     return parse_summed_bitscores(proc.stdout)
 
 

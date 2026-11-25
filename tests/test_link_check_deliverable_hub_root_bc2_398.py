@@ -36,7 +36,9 @@ sys.path.insert(0, str(HOOKS_DIR))
 def _reload_hook(monkeypatch, workspace):
     monkeypatch.delenv("SAPOTE_DELIVERABLE_ROOT", raising=False)
     monkeypatch.setenv("SAPOTE_WORKSPACE_ROOT", str(workspace))
-    sys.modules.pop("link_check", None)
+    # Record absence as well as an existing module before forcing a fresh import.
+    monkeypatch.setitem(sys.modules, "link_check", None)
+    monkeypatch.delitem(sys.modules, "link_check")
     import link_check as lc
     return lc
 
@@ -134,7 +136,9 @@ def test_explicit_env_var_wins_over_structural_discovery(tmp_path, monkeypatch):
     lc = _reload_hook(monkeypatch, tmp_path)
     # _reload_hook clears SAPOTE_DELIVERABLE_ROOT itself; set it again after
     monkeypatch.setenv("SAPOTE_DELIVERABLE_ROOT", str(explicit))
-    sys.modules.pop("link_check", None)
+    # Record absence as well as an existing module before forcing a fresh import.
+    monkeypatch.setitem(sys.modules, "link_check", None)
+    monkeypatch.delitem(sys.modules, "link_check")
     import link_check as lc2
     assert lc2.DELIVERABLE_HUB_ROOT == str(explicit)
 

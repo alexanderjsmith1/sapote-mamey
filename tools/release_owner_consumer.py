@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -133,7 +134,7 @@ def consume(*, source: Path, workflow: Path, workflow_sha256: str, evidence: Pat
     require(owner_authorized is True, 'explicit owner authorization is required')
     require(re.fullmatch('[0-9a-f]{64}',workflow_sha256 or '') is not None
             and re.fullmatch('[0-9a-f]{64}',consumer_sha256 or '') is not None, 'explicit SHA-256 bindings are required')
-    require(timeout > 0, 'owner consumer timeout must be positive')
+    require(math.isfinite(timeout) and timeout > 0, 'owner consumer timeout must be finite and positive')
     source=source.resolve(strict=True);workflow=workflow.resolve(strict=True)
     output=workflow.parent;evidence=evidence.absolute();target=target.absolute()
     consumer=consumer.resolve(strict=True)

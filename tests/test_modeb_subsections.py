@@ -86,3 +86,31 @@ def test_subsections_are_gate_safe(tmp_path):
             if line.startswith("#"):
                 assert line.startswith("####"), f"non-#### heading: {line}"
                 assert not re.search(r"§\s*\d", line), f"subsection carries a §N marker: {line}"
+
+
+def test_literature_section_distinguishes_local_match_and_corpus_states(tmp_path, monkeypatch):
+    from mamey import literature_lookup as reader
+
+    pkg = _pkg(tmp_path)
+    (pkg / "S_4_triage_board.csv").write_text("BGC_ID,Products\nBGC001,siderophore\n")
+    source = tmp_path / "literature_corpus.jsonl"
+    monkeypatch.setattr(reader, "corpus_path", lambda: source)
+    reader.load_corpus.cache_clear()
+    try:
+        assert "not measured" in ms.literature_citations(pkg, "BGC001")
+        rows = [
+            {"pmid": "001", "title": "Synthetic siderophore context", "authors": 4},
+            {"pmid": "002", "title": "Other synthetic context", "queries": ["siderophore"]},
+            [],
+        ]
+        source.write_text("\n".join(map(json.dumps, rows)))
+        reader.load_corpus.cache_clear()
+        section = ms.literature_citations(pkg, "BGC001")
+        assert "partial" in section and "skipped 1" in section
+        assert "PMID 001" in section and "record text: siderophore" in section
+        assert "PMID 002" in section and "saved query tags: siderophore" in section
+        assert ms.literature_citations(pkg, "BGC001", max_cites=0) == ""
+        (pkg / "S_4_triage_board.csv").write_text("BGC_ID,Products\nBGC001,butyrolactone\n")
+        assert "No local corpus records matched" in ms.literature_citations(pkg, "BGC001")
+    finally:
+        reader.load_corpus.cache_clear()

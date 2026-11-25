@@ -1,3 +1,8 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
@@ -63,11 +68,13 @@ code{font-family:var(--mono);font-size:12.5px}
 @media (max-width:560px){summary{grid-template-columns:1fr}.nums{text-align:left}}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 </style>
+</head>
+<body>
 <div class="wrap">
   <h1>__TITLE__</h1>
   <p class="lede">Each row is one specific enzyme: a set of cohort proteins that share at least about 50% identity over at least 80% of their length. Open a row to see every gene in it.</p>
   <p class="read"><b>Context.</b> Each group and family shows what that kind of enzyme does in general (reference text, not a finding about these genes) and the evidence from our packages: the antiSMASH region classes the genes sit in, and the MIBiG clusters that hold the genes' best per-gene hits, counted gene by gene. A MIBiG match means a similar gene, not that the strain makes that compound. A blank means no saved hit in the available input, not a negative search.</p>
-  <p class="read"><b>How to read it.</b> <b>Strains</b> and <b>genes</b> count the members. <b>BLASTp</b> is the median, over the members, of each gene's mean identity to its top 10 hits in ClusteredNR or nr; lower means further from anything deposited, and values under 70% are marked. <b>To centroid</b> is each member's identity to the group's reference protein. A group is sequence similarity, not a shared product.</p>
+  <p class="read"><b>How to read it.</b> <b>Strains</b> and <b>genes</b> count the members. <b>BLASTp</b> is the median, over the members, of each gene's mean identity to its top 10 hits in ClusteredNR or nr; lower means further from anything deposited, and values under 70% are marked. <b>To centroid</b> is each member's identity to the group's reference protein. One family can hold several groups: proteins with the same family call that are less than about 50% identical to each other. Those rows share a name and say <i>group 2 of 3 in this family</i>. A group is sequence similarity, not a shared product.</p>
   <div class="tabs" role="tablist">
     <button class="tab" id="tab-groups" role="tab" aria-selected="true" type="button">Specific enzymes across strains</button>
     <button class="tab" id="tab-fams" role="tab" aria-selected="false" type="button">All enzyme families</button>
@@ -92,7 +99,10 @@ code{font-family:var(--mono);font-size:12.5px}
 </div>
 <script>
 const D = __DATA__;
-const F = __FAMS__;
+const F = Object.assign(Object.create(null), JSON.parse(__FAMS__));
+// Groups per family, in input order, so rows that share a family name can say which one they are.
+const FAMG = Object.create(null); D.forEach(g => (FAMG[g[1]] = FAMG[g[1]] || []).push(g[0]));
+const famNote = g => { const a = FAMG[g[1]]; return a.length > 1 ? ` · group ${a.indexOf(g[0]) + 1} of ${a.length} in this family` : ""; };
 const CATS = ["PKS-core","PKS-reductive","NRPS-core","carrier","loading","release","tailoring-oxidoreduction","tailoring-methylation","tailoring-glycosylation","tailoring-halogenation","tailoring-other","RiPP-maturation","terpene/prenyl","transport","regulatory","resistance","structural","uncharacterized","other","no call"];
 const FAMLIST = Object.entries(F);
 let view = "groups", page = 1; const PER = 60; const sel = new Set();
@@ -100,7 +110,7 @@ const $ = id => document.getElementById(id);
 const fmt = v => v == null || v === "" ? "" : Number(v).toFixed(1);
 function esc(s){return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 const hayG = D.map(g => (g[0]+" "+g[1]+" "+g[2]+" "+g[6].map(m => m.slice(0,5).join(" ")+" "+m[8]+" "+m[9]+" "+m[13]).join(" ")+" "+(F[g[1]]?F[g[1]][4]+" "+F[g[1]][9]:"")).toLowerCase());
-const hayF = FAMLIST.map(([k,f]) => (k+" "+f.join(" ")).toLowerCase());
+const hayF = FAMLIST.map(([k,f]) => (k+" "+f.slice(0,12).join(" ")+" "+(f[12] ? [f[12].what_it_is, f[12].how_it_works, f[12].in_clusters, (f[12].pfam || []).flat().join(" ")].join(" ") : "")).toLowerCase());
 function chips(){
   const box = $("cats"); box.innerHTML = "";
   const src = view === "groups" ? D.map(g => g[2]) : FAMLIST.map(([,f]) => f[0]);
@@ -113,14 +123,29 @@ function chips(){
 }
 function ctx(fam, groupMibig){
   const f = F[fam]; if (!f) return "";
-  const [cat, genes, genomes, ec, what, role, src, doms, prods, mib, med, u70] = f;
-  return `<dl class="ctx">
+  const [cat, genes, genomes, ec, what, role, src, doms, prods, mib, med, u70, x] = f;
+  return `<dl class="ctx">${x ? extraCtx(x) : ""}
     <div><dt>What this enzyme family does</dt><dd>${what ? esc(what) : "No description in the smCOG reference, Pfam or antiSMASH."}${ec ? ` <span class="src">${esc(ec)}</span>` : ""}${role ? `<br>${esc(role)}` : ""}${src ? ` <span class="src">Source: ${esc(src)}</span>` : ""}</dd></div>
-    <div><dt>Main domains on these genes</dt><dd>${esc(doms) || "none"}</dd></div>
-    <div><dt>Region classes the family sits in (genes, whole cohort)</dt><dd>${esc(prods) || "none"}</dd></div>
+    <div><dt>Main domains on these genes</dt><dd>${esc(doms) || "none recorded"}</dd></div>
+    <div><dt>Region classes the family sits in (genes, whole cohort)</dt><dd>${esc(prods) || "none recorded"}</dd></div>
     ${groupMibig !== undefined ? `<div><dt>MIBiG clusters of the members' best per-gene hits</dt><dd>${esc(groupMibig) || "No saved MIBiG gene hit for these members in the available input."}</dd></div>` : ""}
     <div><dt>MIBiG clusters of the family's best per-gene hits (${genes} genes)</dt><dd>${esc(mib) || "No saved MIBiG gene hit for this family in the available input."}</dd></div>
   </dl>`;
+}
+// Optional extra context per family (--family-extra): a plain-language entry, where the genes sit, BLASTp spread and
+// links. Every part is optional; a missing value is left out rather than shown as a result.
+const pct = v => `${Math.round(parseFloat(v) * 100)}%`;
+const em = s => esc(s).replace(/\*([^*<>]+)\*/g, "<i>$1</i>");   // *Genus species* in an entry is shown in italics
+function extraCtx(x){
+  const parts = [];
+  if (x.what_it_is || x.how_it_works) parts.push(`<div><dt>In plain words</dt><dd>${em(x.what_it_is || "")} ${em(x.how_it_works || "")}</dd></div>`);
+  if (x.in_clusters) parts.push(`<div><dt>In biosynthetic gene clusters</dt><dd>${em(x.in_clusters)}</dd></div>`);
+  if (x.caution) parts.push(`<div><dt>What the name does not tell you</dt><dd>${em(x.caution)}${x.entry_status ? ` <span class="src">General description; ${esc(x.entry_status.replace(/_/g, " "))}</span>` : ""}</dd></div>`);
+  if (x.share_core_or_within_2 !== undefined) parts.push(`<div><dt>Where these genes sit</dt><dd>${pct(x.share_core_or_within_2)} are core biosynthetic genes or within 2 genes of one${x.median_genes_to_core !== undefined ? `; median ${esc(x.median_genes_to_core)} genes from the nearest core gene` : ""}.${x.genes_in_regions_without_core && x.genes_in_regions_without_core !== "0" ? ` ${esc(x.genes_in_regions_without_core)} genes are in regions with no core gene.` : ""}</dd></div>`);
+  if (x.median_blastp !== undefined) parts.push(`<div><dt>BLASTp distance</dt><dd>Median top-10 identity ${esc(x.median_blastp)}% over ${esc(x.genes_with_blastp || "?")} genes with a hit${x.share_below_70 !== undefined ? `; ${pct(x.share_below_70)} under 70%` : ""}.${x.most_distant ? `<br>Most distant: ${x.most_distant.map(esc).join("; ")}` : ""}</dd></div>`);
+  if (x.pfam) parts.push(`<div><dt>Domain references</dt><dd>${x.pfam.map(([n, a]) => `<a href="https://www.ebi.ac.uk/interpro/entry/pfam/${esc(a)}/" target="_blank" rel="noopener">${esc(n)} (${esc(a)})</a>`).join(" · ")}</dd></div>`);
+  if (x.blastp_pages) parts.push(`<div><dt>BLASTp figure pages</dt><dd>${esc(x.blastp_pages)}</dd></div>`);
+  return parts.join("");
 }
 function draw(){
   const q = $("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -133,7 +158,7 @@ function draw(){
     $("count").textContent = `${rows.length.toLocaleString()} groups, ${rows.reduce((t,[g]) => t+g[6].length,0).toLocaleString()} gene rows`;
     rows.slice(0, page*PER).forEach(([g]) => {
       const d = document.createElement("details"); const far = g[5] != null && g[5] < 70;
-      d.innerHTML = `<summary><div><div class="fam">${esc(g[1])}</div><div class="cat">${esc(g[2])} · <span class="gid">${esc(g[0])}</span></div></div>
+      d.innerHTML = `<summary><div><div class="fam">${esc(g[1])}</div><div class="cat">${esc(g[2])} · <span class="gid">${esc(g[0])}</span>${famNote(g)}</div></div>
         <div class="nums">${g[3]} strains · ${g[4]} genes · BLASTp <span class="med${far?" far":""}">${g[5]==null?"none yet":fmt(g[5])+"%"}</span></div></summary>`;
       d.addEventListener("toggle", () => { if (d.open && !d.querySelector(".tbl")) d.insertAdjacentHTML("beforeend", ctx(g[1], g[7]) + table(g)); });
       list.appendChild(d);
@@ -169,7 +194,7 @@ function table(g){
       <td class="n">${m[5]||""}</td><td class="n">${m[11]?"":fmt(m[6])}</td>
       <td class="n${m[7]!=null&&m[7]<70?" far":""}">${m[7]==null?"not yet":fmt(m[7])}</td>
       <td>${m[8]?esc(m[8])+(m[10]!=null?` <span class="gid">${fmt(m[10])}% · ${esc(m[9])}</span>`:""):'<span class="gid">none yet</span>'}</td>
-      <td>${m[13]?esc(m[13])+` <span class="gid">${fmt(m[14])}% · ${esc(m[15])}</span>`:'<span class="gid">none</span>'}</td>
+      <td>${m[13]?esc(m[13])+` <span class="gid">${fmt(m[14])}% · ${esc(m[15])}</span>`:'<span class="gid">no saved hit</span>'}</td>
       <td>${esc(m[12]||"")}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function setView(v){
@@ -185,3 +210,5 @@ $("all").addEventListener("click", () => { page = Math.ceil(1e7 / PER); draw(); 
 $("tab-groups").onclick = () => setView("groups"); $("tab-fams").onclick = () => setView("fams");
 chips(); draw();
 </script>
+</body>
+</html>

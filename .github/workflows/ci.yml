@@ -77,6 +77,8 @@ jobs:
 
       - name: Configured full suite (explicit manual opt-in)
         if: github.event_name == 'workflow_dispatch' && inputs.run_configured_suite
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
         run: python -B -m pytest -q -p no:cacheprovider --run-slow --run-network
 
       - name: Public suite (hermetic release invariants)

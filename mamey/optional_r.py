@@ -16,7 +16,7 @@ R_FIGURE_GROUPS = {
     'extras': ('ragg', 'ggchicklet', 'readxl'),
 }
 R_GROUP_ADDS = {
-    'core': 'every R figure',
+    'core': 'shared figure dependencies',
     'trees': 'phylogenetic tree figures',
     'bioassay': 'bioassay panels',
     'extras': 'genus-composition PNGs (ragg), rounded class-group bars (ggchicklet) and the non-Streptomyces count figure (readxl)',
@@ -39,13 +39,15 @@ def r_package_status(packages=('ggtree',), executable=None, timeout=10):
         try:
             result = subprocess.run([r, '-e', f'if (!requireNamespace("{package}", quietly=TRUE)) {{cat("SAPOTE_R_MISSING:{package}\\n"); quit(status=10L)}}; cat("SAPOTE_R_READY:{package}\\n"); quit(status=0L)'],
                                     capture_output=True, text=True, timeout=timeout)
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except (OSError, UnicodeError, subprocess.TimeoutExpired) as exc:
             return 'UNVERIFIED', f'R package probe unverified: {package} ({type(exc).__name__})', r
-        if result.returncode == 10 and f"SAPOTE_R_MISSING:{package}" in result.stdout:
+        records = [line for line in result.stdout.splitlines()
+                   if line.startswith(("SAPOTE_R_MISSING:", "SAPOTE_R_READY:"))]
+        if result.returncode == 10 and records == [f"SAPOTE_R_MISSING:{package}"]:
             return 'UNAVAILABLE', f'R package {package} unavailable; render integration unverified', r
         if result.returncode != 0:
             return 'UNVERIFIED', f'R package probe unverified: {package} (rc={result.returncode})', r
-        if f"SAPOTE_R_READY:{package}" not in result.stdout.splitlines():
+        if records != [f"SAPOTE_R_READY:{package}"]:
             return 'UNVERIFIED', f'R package probe did not confirm namespace: {package}; verify the selected Rscript executable', r
     return 'READY', 'R namespace probes passed (rendering unverified): ' + ', '.join(packages), r
 
@@ -62,13 +64,16 @@ def r_group_status(executable=None, timeout=30):
     code = 'for (p in c(' + ','.join(f'"{p}"' for p in names) + ')) cat("SAPOTE_R", p, requireNamespace(p, quietly=TRUE), "\\n")'
     try:
         result = subprocess.run([r, '-e', code], capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
         return 'UNVERIFIED', {}, r
     seen = {}
     for line in result.stdout.splitlines():
         parts = line.split()
-        if len(parts) == 3 and parts[0] == 'SAPOTE_R':
-            seen[parts[1]] = parts[2] == 'TRUE'
+        if not parts or parts[0] != 'SAPOTE_R':
+            continue
+        if len(parts) != 3 or parts[1] in seen or parts[2] not in ('TRUE', 'FALSE'):
+            return 'UNVERIFIED', {}, r
+        seen[parts[1]] = parts[2] == 'TRUE'
     if result.returncode != 0 or set(seen) != set(names):
         return 'UNVERIFIED', {}, r
     return 'READY', {g: [p for p in pkgs if not seen[p]] for g, pkgs in R_FIGURE_GROUPS.items()}, r
@@ -84,8 +89,8 @@ def r_group_report(executable=None):
     lines = []
     for group, gone in missing.items():
         if not gone:
-            lines.append((True, f'R {group} packages ✓ ({R_GROUP_ADDS[group]})'))
+            lines.append((True, f'R {group} packages ✓ ({R_GROUP_ADDS[group]}; rendering unverified)'))
         else:
             fix = 'Rscript bundle_support/install_r_figure_packages.R' + ('' if group == 'core' else f' --require {group}')
-            lines.append((False, f'R {group} packages missing ({", ".join(gone)}): {R_GROUP_ADDS[group]} unavailable; run {fix}'))
+            lines.append((False, f'R {group} packages missing ({", ".join(gone)}): check the selected renderer; run {fix}'))
     return lines

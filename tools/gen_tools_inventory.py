@@ -611,21 +611,30 @@ def _reconcile_dirmap_count(text: str, n: int) -> str:
     return re.sub(r"(`tools/`\s*\()\d+(\s*scripts)", rf"\g<1>{n}\g<2>", text, count=1)
 
 
+def _inventory_span(text: str) -> tuple[int, int] | None:
+    starts, ends = text.count(START), text.count(END)
+    if (starts, ends) == (0, 0):
+        return None
+    if (starts, ends) != (1, 1) or text.index(START) >= text.index(END):
+        raise ValueError("expected one ordered inventory marker pair")
+    return text.index(START), text.index(END) + len(END)
+
+
 def inject(block: str, n: int | None = None) -> str:
     text = MANIFEST.read_text(encoding="utf-8")
     if n is not None:
         text = _reconcile_dirmap_count(text, n)
-    if START in text and END in text:
-        pre = text[: text.index(START)]
-        post = text[text.index(END) + len(END):]
-        return pre + block + post
+    span = _inventory_span(text)
+    if span is not None:
+        start, end = span
+        return text[:start] + block + text[end:]
     # append a fresh section
     return text.rstrip() + "\n\n---\n\n" + block + "\n"
 
 
 def _refuse_unreadable_manifest(exc: Exception) -> int:
     """Report an unreadable capabilities page; the check and write paths share this one refusal."""
-    emit(f"TOOLS INVENTORY REFUSED — cannot read docs/BUNDLE_CAPABILITIES.md: {exc}")
+    emit(f"TOOLS INVENTORY REFUSED — cannot use docs/BUNDLE_CAPABILITIES.md: {exc}")
     return 1
 
 
@@ -685,9 +694,10 @@ def main(argv=None) -> int:
         else:
             try:
                 manifest_text = MANIFEST.read_text(encoding="utf-8")
-            except (OSError, UnicodeError) as exc:
+                span = _inventory_span(manifest_text)
+            except (OSError, ValueError) as exc:
                 return _refuse_unreadable_manifest(exc)
-            if START not in manifest_text or block not in manifest_text:
+            if span is None or manifest_text[span[0]:span[1]] != block:
                 stale.append("docs/BUNDLE_CAPABILITIES.md inventory block")
             if _reconcile_dirmap_count(manifest_text, len(rows)) != manifest_text:
                 stale.append("docs/BUNDLE_CAPABILITIES.md directory-map tool count")
@@ -701,7 +711,7 @@ def main(argv=None) -> int:
     # before creating output directories or replacing either existing output.
     try:
         updated_manifest = inject(block, len(rows))
-    except (OSError, UnicodeError) as exc:
+    except (OSError, ValueError) as exc:
         return _refuse_unreadable_manifest(exc)
     MD_OUT.parent.mkdir(parents=True, exist_ok=True)
     # v9.7.374: bare Path.write_text() calls -- a process killed mid-write left a truncated

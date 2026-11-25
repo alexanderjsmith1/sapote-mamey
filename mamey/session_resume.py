@@ -133,11 +133,10 @@ def build_resume(pkg: pathlib.Path,
     corrected   = read_manifest_field(F_CORRECTED_BGCS, manifest=full, manifest_short=short, default='?')
     interior_pct = read_manifest_field(F_INTERIOR_PCT, manifest=full, manifest_short=short, default='?')
 
-    top_ab = short.get('top_3_ab') or []
-    top_af = short.get('top_3_af') or []
-
-    # Triage rows: canonical ordered list + per-BGC dict view
-    triage_rows = _read_triage_board(pkg)
+    triage_rows, triage_board = _read_triage_board(pkg)
+    triage_ready = triage_board["state"] == "LOADED"
+    top_ab = (short.get('top_3_ab') or []) if triage_ready else []
+    top_af = (short.get('top_3_af') or []) if triage_ready else []
 
     # Register: status + quality tier per BGC, plus last_sapote_session and
     # judgment_status (W4 item 3, v9.7.149c — surfaces register's roll-up
@@ -148,7 +147,7 @@ def build_resume(pkg: pathlib.Path,
     judgment_status = (register or {}).get('judgment_status')
 
     # Build per-BGC table rows (joined view)
-    bgc_table = _build_bgc_table(triage_rows, reg_bgcs)
+    bgc_table = _build_bgc_table(triage_rows, reg_bgcs) if triage_ready else []
 
     # Done / pending — derived from the joined table
     done    = [r['bgc_id'] for r in bgc_table if r['status'] == 'COMPLETE']
@@ -165,7 +164,7 @@ def build_resume(pkg: pathlib.Path,
     # Next-up: ranked override → otherwise the pending list (already ordered by
     # triage rank). Standing-rule exclusions are pruned out — no point asking
     # the analyst to card a downgraded BGC.
-    if ranked:
+    if ranked and triage_ready:
         rank_order = [b.strip() for b in ranked.split(',') if b.strip()]
         next_up_raw = [b for b in rank_order if b not in done]
     else:
@@ -225,7 +224,7 @@ def build_resume(pkg: pathlib.Path,
         strict_runnable=strict_runnable, strict_missing=strict_missing,
         top_ab=top_ab, top_af=top_af,
         cross_struct=cross_struct, cross_raw=cross_strain_note,
-        last_session=last_session, judgment_status=judgment_status,
+        last_session=last_session, judgment_status=judgment_status, triage_board=triage_board,
     )
 
     if captured is not None:
@@ -253,6 +252,7 @@ def build_resume(pkg: pathlib.Path,
         'taxonomy':        taxonomy,
         'source':          source,
         'interior_pct':    interior_pct,
+        'triage_board':    triage_board,
         'bgc_table':       bgc_table,
         'exclusions':      exclusions,
         'enrichment_needed': enrichment_needed,
@@ -279,7 +279,7 @@ def _render_markdown(*, display, strain_id, taxonomy, source, release,
                      enrichment_needed, rggmci_pairs, blastp_outstanding,
                      strict_runnable, strict_missing,
                      top_ab, top_af, cross_struct, cross_raw,
-                     last_session, judgment_status) -> str:
+                     last_session, judgment_status, triage_board) -> str:
     lines: list[str] = []
     lines.append(f"## Session resume — {display}")
     lines.append("")
@@ -294,18 +294,21 @@ def _render_markdown(*, display, strain_id, taxonomy, source, release,
     lines.append("")
 
     # ---- Mode B progress + next-up ----
-    total = len(done) + len(pending)
-    lines.append(f"**Mode B progress:** {len(done)}/{total} complete")
-    if done:
-        lines.append(f"  - Carded (COMPLETE): {', '.join(done)}")
+    if triage_board["state"] != "LOADED":
+        lines.append(f'**Mode B progress:** on hold ({triage_board["detail"]})')
     else:
-        lines.append("  - Carded: none yet")
-    if next_up:
-        lines.append(f"  - **Next up:** {', '.join(next_up)}")
-    elif pending:
-        lines.append("  - **Next up:** (all remaining pending are standing-rule excluded)")
-    else:
-        lines.append("  - All BGCs complete ✓")
+        total = len(done) + len(pending)
+        lines.append(f"**Mode B progress:** {len(done)}/{total} complete")
+        if done:
+            lines.append(f"  - Carded (COMPLETE): {', '.join(done)}")
+        else:
+            lines.append("  - Carded: none yet")
+        if next_up:
+            lines.append(f"  - **Next up:** {', '.join(next_up)}")
+        elif pending:
+            lines.append("  - **Next up:** (all remaining pending are standing-rule excluded)")
+        else:
+            lines.append("  - All listed entries are marked complete in the saved register.")
     lines.append("")
 
     # ---- compile-report --strict gate ----
@@ -592,19 +595,29 @@ def _strict_runnable(pkg: pathlib.Path, strain_id: str) -> tuple[bool, list[str]
 # Triage board reader
 # ---------------------------------------------------------------------------
 
-def _read_triage_board(pkg: pathlib.Path) -> list[dict]:
-    """Read all rows from `*_4_triage_board.csv` in pkg root.
+def _read_triage_board(pkg: pathlib.Path) -> tuple[list[dict], dict[str, str]]:
+    """Read a canonical triage board and retain the reason when progress is held."""
+    from .triage_selection import AmbiguousTriageBoards, select_triage_board
 
-    Returns [] if absent or unreadable. Never raises.
-    """
-    candidates = sorted(pkg.glob("*_4_triage_board.csv"))
-    if not candidates:
-        return []
     try:
-        with open(candidates[0], newline='', encoding='utf-8') as f:
-            return list(csv.DictReader(f))
-    except (OSError, csv.Error):
-        return []
+        source = select_triage_board(pkg)
+        if source is None:
+            return [], {"state": "TRIAGE_BOARD_MISSING", "detail": "no matching triage board"}
+        with source.open(newline="", encoding="utf-8-sig") as stream:
+            rows = list(csv.DictReader(stream, strict=True))
+    except AmbiguousTriageBoards as exc:
+        return [], {"state": "AMBIGUOUS_TRIAGE_BOARDS", "detail": str(exc)}
+    except (OSError, UnicodeError, csv.Error) as exc:
+        return [], {"state": "TRIAGE_BOARD_UNREADABLE", "detail": f"triage board unreadable ({type(exc).__name__})"}
+
+    aliases = [(row.get("BGC_ID") or row.get("bgc_id") or "").strip() for row in rows]
+    if not any(aliases):
+        return [], {"state": "TRIAGE_BOARD_EMPTY", "detail": "no triage rows with aliases"}
+    if any(None in row or any(value is None for value in row.values()) for row in rows) or not all(aliases):
+        return [], {"state": "TRIAGE_BOARD_INVALID_ROWS", "detail": "triage board has incomplete or malformed rows"}
+    if len(aliases) != len(set(aliases)):
+        return [], {"state": "TRIAGE_BOARD_REPEATED_ALIASES", "detail": "triage board repeats aliases"}
+    return rows, {"state": "LOADED", "file": source.name}
 
 
 def _read_register(pkg: pathlib.Path, strain_id: str) -> dict:

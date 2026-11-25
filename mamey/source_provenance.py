@@ -1,6 +1,6 @@
 """source_provenance.py — how strongly is this strain's isolation source evidenced?
 
-AMBER-03-2. `--source` is a free string. A host read off a folder name and a host
+`--source` is a free string. A host read off a folder name and a host
 traced to a deposited GenBank record produced byte-identical manifests, so nothing
 downstream could tell them apart — and a figure caption that says "bee-associated"
 looks equally authoritative either way.

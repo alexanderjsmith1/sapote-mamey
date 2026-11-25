@@ -175,7 +175,7 @@ _RANK = {"DRIFTED": 3, "EMPTY": 2, "PARKED": 1, "FOLDED": 0, "OUT_OF_SCOPE": -1}
 
 
 PATCH_GLOBS = ("*.patch", "*.diff")  # the pool uses BOTH conventions (verified on the .407 pool:
-                                     # AMBER/BC dirs use .patch, the PATCH_CARD_* dirs use .diff)
+                                     # earlier card dirs use .patch, the PATCH_CARD_* dirs use .diff)
 
 
 def _card_patches(card_dir):

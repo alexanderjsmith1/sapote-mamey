@@ -4,7 +4,8 @@
 Rule (unchanged from the paper-side family recount it replaces; only the inputs are arguments):
 - families at the cutoff (default 0.7) that hold at least one region of a listed isolate;
 - a family's product is the majority product of its members, ties broken against parked classes;
-- families whose product is parked (saccharide, ectoine, terpene, fatty_acid, NAPAA) are set aside;
+- families whose product is parked (saccharide, ectoine, terpene, fatty_acid, NAPAA) are set aside (--basis set-aside, the
+  default); --basis all keeps every family and classifies parked ones like any other, which is how the attine counts are made;
 - otherwise: with a public genome (any member not AS- or BGC); else MIBiG only; else isolate only.
 A region with no partner is its own family in the clustering table, so singletons are counted (isolate only).
 
@@ -68,6 +69,8 @@ def main(argv=None):
     ap.add_argument("--cutoff", type=float, default=0.7)
     ap.add_argument("--edge-table", help="TSV with strain, region (file stem), contig_edge")
     ap.add_argument("--drop-regex", help="records (GBK names) never counted, e.g. a ruled-out assembly part")
+    ap.add_argument("--basis", choices=["set-aside", "all"], default="set-aside",
+                    help="set-aside (default): parked-product families are set aside; all: every family is classified")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     out = Path(a.out)
@@ -103,7 +106,7 @@ def main(argv=None):
             products = collections.Counter((ann.get(x, {}).get("Class") or ann.get(x, {}).get("Category") or "?") for x in members)
             dom = sorted(products, key=lambda x: (-products[x], parked(x), x))[0]
             nk = collections.Counter(kind(x) for x in members)
-            group = "parked" if parked(dom) else "c_with_public" if nk["public"] else "b_mibig_no_public" if nk["mibig"] else "a_isolate_only"
+            group = "parked" if (a.basis == "set-aside" and parked(dom)) else "c_with_public" if nk["public"] else "b_mibig_no_public" if nk["mibig"] else "a_isolate_only"
             gt[group] += 1
             edges = []
             for x in mine:
@@ -116,10 +119,14 @@ def main(argv=None):
                 gt["a_on_contig_edge"] += 1
             if group != "parked" and nk["mibig"]:
                 gt["nonparked_mibig_linked"] += 1
+            single = len(members) == 1 and group in ("a_isolate_only", "b_mibig_no_public")
+            if single:
+                gt["single_region_no_public"] += 1
             for s in sorted({ISO.match(x).group(1) for x in mine}):
                 per_iso[s][group] += 1
+                per_iso[s]["single_region_no_public"] += single
             mib = sorted({x.split(".")[0] for x in members if kind(x) == "mibig"})
-            famrows.append(dict(genus=genus, class_bin=binlabel, family=fam, group=group, majority_product=dom, n_isolate_regions=len(mine),
+            famrows.append(dict(genus=genus, class_bin=binlabel, family=fam, group=group, majority_product=dom, n_isolate_regions=len(mine), n_members=len(members),
                                 n_public_regions=nk["public"], n_mibig=nk["mibig"], mibig=";".join(mib), isolate_regions=";".join(mine),
                                 all_isolate_regions_contig_edge=all(edges) if a.edge_table else ""))
         missing = sorted(s for s, g in isolates.items() if g == genus and s not in present)
@@ -137,13 +144,15 @@ def main(argv=None):
         npk = c["a_isolate_only"] + c["b_mibig_no_public"] + c["c_with_public"]
         isorows.append(dict(strain=s, genus=isolates[s], families=npk, in_public=c["c_with_public"],
                             not_in_public=c["a_isolate_only"] + c["b_mibig_no_public"], a_isolate_only=c["a_isolate_only"],
-                            b_mibig_no_public=c["b_mibig_no_public"], parked=c["parked"]))
-    tot = dict(cutoff=a.cutoff, a_isolate_only=gt_all["a_isolate_only"], b_mibig_no_public=gt_all["b_mibig_no_public"],
+                            b_mibig_no_public=c["b_mibig_no_public"], parked=c["parked"],
+                            single_region_no_public=c["single_region_no_public"]))
+    tot = dict(cutoff=a.cutoff, basis=a.basis, a_isolate_only=gt_all["a_isolate_only"], b_mibig_no_public=gt_all["b_mibig_no_public"],
                c_with_public=gt_all["c_with_public"], parked_families=gt_all["parked"], nonparked_mibig_linked=gt_all["nonparked_mibig_linked"])
     if a.edge_table:
         tot["a_on_contig_edge"] = gt_all["a_on_contig_edge"]; tot["regions_without_edge_flag"] = len(noedge)
     tot["isolate_family_memberships"] = sum(r["families"] for r in isorows)
     tot["no_public_isolate_family_memberships"] = sum(r["not_in_public"] for r in isorows)
+    tot["single_region_no_public"] = gt_all["single_region_no_public"]
     tot["records_dropped"] = len(dropped)
     out.mkdir(parents=True)
     for name, rows in [("FAMILIES.tsv", famrows), ("PER_GENUS.tsv", runrows), ("PER_ISOLATE.tsv", isorows),

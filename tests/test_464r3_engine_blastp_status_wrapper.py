@@ -38,3 +38,26 @@ def test_help_no_longer_advertises_a_fallback_flag():
     out = subprocess.run([sys.executable, "mamey_run.py", "--help"], cwd=ROOT, capture_output=True,
                          text=True, timeout=120).stdout
     assert "flag ClusterBlast fallback" not in " ".join(out.split())
+
+def test_obstructed_overlay_is_refused(tmp_path):
+    pkg = tmp_path / "package"
+    pkg.mkdir()
+    (pkg / "manifest.json").write_text("{}")
+    (pkg / "blastp_online").write_text("fixture occupying the overlay path")
+    result = _run("--package", str(pkg))
+    assert result.returncode == 2
+    assert "BLASTP_OVERLAY_READ_HOLD" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert "not assessed" not in result.stdout
+
+
+def test_overlay_file_decode_failure_is_refused(tmp_path):
+    pkg = tmp_path / "package"
+    overlay = pkg / "blastp_online"
+    overlay.mkdir(parents=True)
+    (pkg / "manifest.json").write_text("{}")
+    (overlay / "BGC001_online_blastp.csv").write_bytes(b"channel\n\xff")
+    result = _run("--package", str(pkg))
+    assert result.returncode == 2
+    assert "BLASTP_OVERLAY_READ_HOLD" in result.stderr
+    assert "Traceback" not in result.stderr

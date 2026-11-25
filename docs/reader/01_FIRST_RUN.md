@@ -169,6 +169,7 @@ python mamey_run.py validate runs/EXAMPLE/package --workbook-strict
 ```
 
 It prints a JSON result, then a `WORKBOOK_CONTENT` block.
+The saved receipt's `validation_command` records the command exit code, workbook result and whether strict mode was used. The receipt's `validator_status` still describes base package validation.
 
 - **Exit code 0:** the checks passed. The overall `status` is `MAMEY_COMPLETE` for a fresh
   run, or `PASS` once written cards cover every region.

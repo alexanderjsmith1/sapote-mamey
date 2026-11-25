@@ -58,11 +58,9 @@ execution of the attached data. For every individual BGC, require the complete i
 order **strain / full node-or-contig / region / BGC alias**, and require source-backed uncertainty
 and claim ceilings. A useful opening prompt is:
 
-> Read the Sapote-Mamey repository instructions and inspect my attached files. I authorize analysis
-> of these inputs. Preserve complete BGC identities and provenance, report evidence gaps, and do not
-> treat similarity as product identity or production. Use the available execution tools for supported
-> workflows; if a required runtime or database is unavailable, identify the exact local step instead
-> of inventing a result.
+> Read the Sapote-Mamey repository instructions and inspect my attached files. Tell me which routes
+> fit these inputs and what each would produce. Ask before running an analysis or sending sequences
+> to a web service. Preserve the full locus identity and source for each BGC you discuss.
 
 Browser interfaces differ in file-size limits, runtimes, network access, and session persistence.
 They can inspect inputs, interpret existing evidence, and prepare reports when those capabilities are
@@ -103,8 +101,9 @@ extraction. Check the selected guide for inputs, commands and result checks.
 | Draw bioassay figures | Figure Factory | [Bioassay figures](docs/BIOASSAY_FIGURE_FACTORY.md) |
 | Make any other figure | `render-figures` and others | [Figures](docs/FIGURES_START_HERE.md) |
 
-`blastp-online` and `auto-blastp --submit` upload the selected protein sequences to NCBI. A
-live `auto-blastp` run also needs `--confirm-public-sequence-upload`.
+`blastp-online` and `auto-blastp` plan locally by default. Use `--submit` and
+`--confirm-public-sequence-upload` to send selected proteins to NCBI. The
+`blastp-online` command also accepts `--run` as an alias for `--submit`.
 
 None of these outputs establishes a compound, its production or its activity. A match is
 a similarity, and a family is membership in one run at one cutoff.
@@ -156,9 +155,10 @@ python mamey_run.py doctor
 python mamey_run.py inspect path/to/EXAMPLE.zip
 ```
 
-Use the actual run command that `inspect` prints, with metadata edited from your
-records. [Your first run](docs/reader/01_FIRST_RUN.md) explains those edits, validation
-and exit codes. A passing check means the software checks passed. It does not show that
+For a recognized antiSMASH input, use the run command that `inspect` prints and fill
+in the metadata from your records. [Your first run](docs/reader/01_FIRST_RUN.md) explains the
+edits, validation and exit codes. If you have a saved results package, follow the
+[package reading guide](docs/reader/03_READ_RESULTS.md). A passing check means the software checks passed. It does not show that
 every BGC was found or that any biological reading is right.
 
 The [Quick Guide](docs/GUIDE/02_Quick_Guide.md) covers package review and cohort work, and the
@@ -371,4 +371,4 @@ Code is released under the MIT License (`LICENSE`), © 2026 Alexander J. Smith. 
 Use [Choose a task](docs/USER_TASK_ROUTER.md) to turn your request into a named workflow, required inputs, owning guide and reviewable outputs. Assistants can use its [JSON routes](docs/USER_TASK_ROUTER.json), under the scope and source rules in [AGENTS.md](AGENTS.md).
 
 ---
-*Current bundle: sapote-mamey-v9.7.465 / engine 1.9.181 · build 20261110v97465a · release profile: CODE (see RELEASE_MANIFEST.md)*
+*Current bundle: sapote-mamey-v9.7.466 / engine 1.9.182 · build 20261124v97466a · release profile: CODE (see RELEASE_MANIFEST.md)*

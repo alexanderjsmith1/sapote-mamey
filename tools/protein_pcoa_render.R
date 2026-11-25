@@ -9,7 +9,7 @@ a <- commandArgs(TRUE); spec <- fromJSON(a[1]); prefix <- a[2]; stamp <- a[3]
 if (!identical(spec$stamp, stamp)) stop("stamp mismatch: refusing to draw a spec from another run")
 pts <- as.data.frame(spec$points)
 lv <- intersect(c("ref", "mibig", "iso_low", "iso_mid", "iso_high", "iso_unknown"), unique(pts$layer))   # only layers with points
-pts$layer <- factor(pts$layer, levels = lv); pts <- pts[order(pts$layer), ]
+pts$layer <- factor(pts$layer, levels = lv); pts <- pts[order(match(as.character(pts$layer), c("ref", "mibig", "iso_mid", "iso_high", "iso_unknown", "iso_low"))), ]   # draw order: lowest-identity tier last, so it is never hidden (legend order stays lv)
 leg <- spec$legend; col <- spec$colour; midf <- if (is.null(spec$mid_fill)) "white" else spec$mid_fill
 labs <- unlist(c(ref = leg$ref, mibig = leg$mibig, iso_low = leg$iso_low, iso_mid = leg$iso_mid, iso_high = leg$iso_high, iso_unknown = leg$iso_unknown))[lv]
 pts$ps <- ifelse(pts$layer %in% c("ref", "mibig"), 0.28 * sqrt(3 + 1.5 * sqrt(pts$size)), 1.9)

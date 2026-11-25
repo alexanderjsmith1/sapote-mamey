@@ -48,7 +48,8 @@ def _load(path: Path, block_imports=()):
     """Import a module from a file path under a unique name, optionally blocking packages."""
     _UID[0] += 1
     name = f"_odg_{_UID[0]}_{path.stem}"
-    saved = {m: sys.modules.get(m) for m in block_imports}
+    absent = object()
+    saved = {m: sys.modules.get(m, absent) for m in block_imports}
     for m in block_imports:
         sys.modules[m] = None            # `import m` then raises ImportError
     try:
@@ -59,7 +60,7 @@ def _load(path: Path, block_imports=()):
         return mod
     finally:
         for m, v in saved.items():
-            if v is None:
+            if v is absent:
                 sys.modules.pop(m, None)
             else:
                 sys.modules[m] = v
@@ -119,11 +120,11 @@ def test_markdown_pass_after(patched_root, tmp_path, monkeypatch):
     "deliverable_tools/build_modeb_compilation.py",
 ])
 @_needs_pristine
-def test_md_to_docx_fail_before(rel):
+def test_md_to_docx_fail_before(rel, monkeypatch):
     """PRISTINE: to_docx() does `from md_to_docx import convert` -> ModuleNotFoundError."""
     mod = _load(PRISTINE / rel)
     # ensure no stray md_to_docx module can satisfy the import
-    sys.modules.pop("md_to_docx", None)
+    monkeypatch.delitem(sys.modules, "md_to_docx", raising=False)
     with pytest.raises(ModuleNotFoundError):
         mod.to_docx("x.md", "x.docx")
 

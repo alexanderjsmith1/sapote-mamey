@@ -33,3 +33,22 @@ def test_zero_exit_without_namespace_confirmation_is_unverified(monkeypatch):
     monkeypatch.setattr(r.subprocess,"run",lambda *a,**k:SimpleNamespace(returncode=0,stdout="",stderr=""))
     state,message,path=r.r_package_status(("ggplot2",),executable="wrong zero-exit program")
     assert state=="UNVERIFIED" and "verify the selected Rscript" in message
+
+
+
+@pytest.mark.parametrize("response", [
+    "SAPOTE_R ggplot2 MAYBE",
+    "SAPOTE_R ggplot2 TRUE\nSAPOTE_R ggplot2 FALSE",
+    "SAPOTE_R ggplot2 TRUE\nSAPOTE_R ggplot2",
+])
+def test_group_probe_requires_one_well_formed_record_per_namespace(monkeypatch, response):
+    names = sorted({package for group in r.R_FIGURE_GROUPS.values() for package in group})
+    stdout = "\n".join(response if name == "ggplot2" else f"SAPOTE_R {name} TRUE" for name in names)
+    monkeypatch.setattr(r.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=stdout))
+    assert r.r_group_status(executable="fixture R") == ("UNVERIFIED", {}, "fixture R")
+
+
+def test_inconsistent_single_package_evidence_is_unverified(monkeypatch):
+    stdout = "SAPOTE_R_MISSING:ggplot2\nSAPOTE_R_READY:ggplot2\n"
+    monkeypatch.setattr(r.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=stdout))
+    assert r.r_package_status(("ggplot2",), executable="fixture R")[0] == "UNVERIFIED"

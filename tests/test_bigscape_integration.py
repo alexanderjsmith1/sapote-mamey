@@ -83,6 +83,17 @@ def test_ensure_fasttree_symlinks_capitalized(monkeypatch):
         _write(fake_ft, "#!/bin/sh\n")
         os.chmod(fake_ft, 0o755)
 
+        # Isolate discovery from any FastTree installed on the host.
+        monkeypatch.setenv("PATH", envbin)
+        original_which = shutil.which
+
+        def fixture_which(name):
+            # FastTree must not count as lowercase fasttree on case-insensitive disks.
+            if name == "fasttree" and os.environ.get("PATH") == envbin:
+                return None
+            return original_which(name)
+
+        monkeypatch.setattr(bsr.shutil, "which", fixture_which)
         used = bsr.ensure_fasttree(fake_bigscape, shim)
         assert used == shim
         link = os.path.join(shim, "fasttree")

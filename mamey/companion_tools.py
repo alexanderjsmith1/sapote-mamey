@@ -1,4 +1,4 @@
-"""Companion-tools registry loader + presence probe (v9.7.331, AMBER).
+"""Companion-tools registry loader + presence probe (v9.7.331).
 
 External companion tools (antiSMASH upstream, BiG-SCAPE, clinker, cblaster, GECCO,
 pyGenomeViz, pyCirclize, prodigal, MUSCLE, IQ-TREE, fastANI, GToTree, NCBI datasets,

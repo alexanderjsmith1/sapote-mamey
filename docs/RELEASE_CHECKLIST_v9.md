@@ -44,7 +44,7 @@ entry point rather than claiming every staged-tier test ran.
 sealing or publishing a cut.
 
 ```bash
-python tools/cut_audit.py verify --tree '<reviewed-tree>' --python '<selected-python>' --zip '<archive.zip>' --sha256 '<archive-checksums.txt>'
+python3 tools/cut_audit.py verify --tree '<reviewed-tree>' --python '<selected-python>' --zip '<archive.zip>' --sha256 '<archive-checksums.txt>'
 ```
 
 `verify` requires an existing tree directory with readable, nonempty
@@ -60,11 +60,13 @@ ZIP verification is optional. Omit both `--zip` and `--sha256` for a tree-only
 check; the ZIP result is then an explicitly optional SKIP, not a failed required
 gate. Supply both to select archive verification: a partial pair is refused,
 and the archive and checksum file must be readable, nonempty regular files.
-The checksum line must name the archive file exactly. Required-input admission and a successful verification do
+The checksum line must use the archive basename, without a directory prefix. If the cut's
+list names a path such as `code/archive.zip`, reuse its recorded digest in a separate
+one-line review file with the basename. Preserve the original list. Required-input admission and a successful verification do
 not grant a version bump, cut, extraction acceptance, seal or publication.
 
 ```bash
-python tools/cut_audit.py rebase-verify --base '<reviewed-tree>' --card '<patch-card>' --tests '<selected-test-path>' --python '<selected-python>' --timeout '<seconds>'
+python3 tools/cut_audit.py rebase-verify --base '<reviewed-tree>' --card '<patch-card>' --tests '<selected-test-path>' --python '<selected-python>' --timeout '<seconds>'
 ```
 
 This operation makes two whole-tree temporary copies with rsync, applies sorted top-level
@@ -106,7 +108,7 @@ For an explicitly selected source review, request the **duplicate dictionary-key
 gate** and bind its exact Python source roots:
 
 ```bash
-python tools/check_duplicate_dict_keys.py --root '<source-directory>' --strict --json
+python3 tools/check_duplicate_dict_keys.py --root '<source-directory>' --strict --json
 ```
 
 Default roots are `mamey`, `tools` and `tests` relative to the current directory.
@@ -135,21 +137,21 @@ scope or disclosure authority.
 ## Module-inventory gate and manifest ownership
 
 ```bash
-python tools/check_module_accretion.py --json
+python3 tools/check_module_accretion.py --json
 ```
 
-The gate uses the bundle containing the script. It compares the `mamey/**/*.py` files it finds with the paths listed in `SOURCE_CHECKSUMS_SHA256.txt`; the editable `MODULE_MANIFEST.txt` is not its baseline. It exits 1 for an unjustified new module, an unreadable path or a baseline parse error, and 0 otherwise (`tools/check_module_accretion.py:216`). JSON goes to stdout; no receipt is saved.
+The gate uses the bundle containing the script. It compares the `mamey/**/*.py` files it finds with the paths listed in `SOURCE_CHECKSUMS_SHA256.txt`; the editable `MODULE_MANIFEST.txt` is not its baseline. It exits 1 for an unjustified new module, an unreadable path, a missing or empty module tree, or a baseline parse error, and 0 otherwise (`tools/check_module_accretion.py:216`). JSON goes to stdout; no receipt is saved.
 
 A new module counts as justified when its basename appears on a `Consolidates:` or `Accretion-justified:` line in the first recognized top-level version entry of the changelog, or in its first 4,000 characters when no version header is recognized.
 
 What exit 0 does not show:
 - The checksum reader checks digest format and duplicate paths. It does not compare actual source bytes with the listed hashes or check full path containment.
-- `__pycache__` is skipped, and a missing or empty module root can give zero modules without an error.
+- `__pycache__` is skipped.
 - Removed modules are reported but do not fail the gate.
 - A read or parse error while taking a docstring becomes `(no docstring)`, and the module stays counted.
 - One basename can justify same-named modules in different folders, and the entry's version is not checked against the cut.
 
-`--write` overwrites `MODULE_MANIFEST.txt`; it is not a check. It can write a zero-module inventory, and it does not update `SOURCE_CHECKSUMS_SHA256.txt`, so regenerating the manifest does not clear a checksum-baseline addition. Run it only inside the authorized cut procedure. Record the command, inputs and their hashes, full output and exit status in a fresh receipt.
+`--write` overwrites `MODULE_MANIFEST.txt`; it is not a check. It refuses an empty module inventory and does not update `SOURCE_CHECKSUMS_SHA256.txt`, so regenerating the manifest does not clear a checksum-baseline addition. Run it only inside the authorized cut procedure. Record the command, inputs and their hashes, full output and exit status in a fresh receipt.
 
 ## Verify the tier and archive
 
@@ -174,4 +176,4 @@ promotional label or signed-looking metadata substitutes for this evidence.
 
 ## Version reference
 
-*Sapote-Mamey Bundle v9.7.465 | Active controller: current user task, AGENTS.md and docs/USER_TASK_ROUTER.md; the [rules reference](SAPOTE_MAMEY_BUNDLE_MONOLITH.md) (the monolith) is a design/history reference.*
+*Sapote-Mamey Bundle v9.7.466 | Active controller: current user task, AGENTS.md and docs/USER_TASK_ROUTER.md; the [rules reference](SAPOTE_MAMEY_BUNDLE_MONOLITH.md) (the monolith) is a design/history reference.*

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 
 
@@ -74,6 +75,22 @@ def test_checksum_inventory_parser_fails_closed(tmp_path):
     assert gate.check() == 1
     checksums.write_text(_checksum_row("README.md"), encoding="utf-8")
     assert gate.check() == 1
+
+
+def test_incomplete_module_inventory_refuses_check_and_write(tmp_path, capsys):
+    gate = _load()
+    _fixture(gate, tmp_path)
+    (gate.MAMEY / "base.py").rename(tmp_path / "retained-base.py")
+    original = gate.MANIFEST.read_bytes()
+    for mode in ("empty", "absent"):
+        if mode == "absent":
+            gate.MAMEY.rename(tmp_path / "retained-modules")
+        assert gate.check(as_json=True) == 1
+        report = json.loads(capsys.readouterr().out)
+        assert report["modules_current"] == 0
+        assert report["scan_error"].startswith("MODULE_SCAN_EMPTY")
+        assert gate.write_manifest() == 1
+        assert gate.MANIFEST.read_bytes() == original
 
 
 def test_seal_scripts_are_not_changed_for_g1():

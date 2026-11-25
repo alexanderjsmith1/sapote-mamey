@@ -294,7 +294,7 @@ class RunContext:
     outdir: str
     taxonomy: str = "not verified"
     source: str = "not supplied"
-    # AMBER-03-2: how strongly the isolation source above is evidenced. `source` is a free
+    # how strongly the isolation source above is evidenced. `source` is a free
     # string, so a host read off a folder name and a host traced to a GenBank accession were
     # indistinguishable in every downstream artifact. One of:
     #   accession — traced to a deposited record (GenBank /isolation_source, /host, BioSample)
@@ -475,7 +475,7 @@ class MameyRun:
             "mode": self.context.analysis_mode,
             "taxonomy": self.context.taxonomy,
             "source": self.context.source,
-            # AMBER-03-2: provenance strength of `source`, plus the claim-safety sentence a
+            # provenance strength of `source`, plus the claim-safety sentence a
             # downstream caption/figure must carry when the host is not traced to a record.
             "source_provenance": self.context.source_provenance,
             "source_provenance_note": source_provenance_note(
@@ -496,7 +496,7 @@ class MameyRun:
                 "assay_record_count": 0,
             }),
             "bioactivity": self.context.bioactivity,
-            # AMBER-03-1: the raw metrics PLUS a machine-readable contiguity verdict and a
+            # the raw metrics PLUS a machine-readable contiguity verdict and a
             # ready-to-paste caveat sentence. bgc_counts.assembly_tier below is derived from
             # interior_pct (BGC boundary status) and is NOT an assembly-contiguity statement;
             # assembly.quality.fragmentation_tier is. Captions should be generated from this

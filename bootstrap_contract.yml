@@ -34,7 +34,7 @@ workflow:
   - → list-bgcs → render-figures → review figures and evidence → captions/Methods facts;
   - 'optional cards: mode-b → emit-modeb-template → author → verify-modeb → ingest-receipts; guide when requested'
   first_run_default:
-    command: python mamey_run.py run --mode gold --capped-session --json-evidence off ...
+    command: python mamey_run.py run --strain <ID> --input-zip <antiSMASH.zip> --mode gold --capped-session --json-evidence off
     rationale: Use capped-session defaults when session limits apply; inspect the input before running and
       validate the resulting package.
   stages:
@@ -45,7 +45,7 @@ workflow:
     command: python mamey_run.py inspect <antiSMASH.zip>
     required_before: gold_run
   - id: gold_run
-    command: python mamey_run.py run --mode gold --capped-session --json-evidence off ...
+    command: python mamey_run.py run --strain <ID> --input-zip <antiSMASH.zip> --mode gold --capped-session --json-evidence off
     required_before: validate
   - id: validate
     command: python mamey_run.py validate <package>
@@ -55,7 +55,7 @@ workflow:
       bundle>
     optional: true
   - id: list_bgcs
-    command: python mamey_run.py list-bgcs <package> --axis ab/af --top 10
+    command: python mamey_run.py list-bgcs <package> --axis ab --top 10
   - id: render_figures
     command: python mamey_run.py render-figures --package <package> --outdir figures/ --top-n 10
   - id: mode_b

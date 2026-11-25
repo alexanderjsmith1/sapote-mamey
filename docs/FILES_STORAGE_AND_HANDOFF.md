@@ -146,12 +146,15 @@ bad package path prints `ERROR:` and exits 1.
 A region-only ZIP can change the protein set. Compare query identifiers and
 sequence hashes before you reuse a search plan or results. With `--top-n N`, the writer selects BGC IDs using `Corrected_rank`; it uses raw
 `Rank` only when that column is absent. Blank corrected ranks do not enter selection.
+The command refuses top-N selection when multiple triage boards match or the board has malformed rows or repeated BGC aliases. Resolve the source before retrying the selection.
 If the selected IDs yield no mapped source GBKs, the writer falls back to all region
 GBKs, including when no IDs were selected. With a partial crosswalk it includes only
 mapped selected regions and can omit the others. Read `HANDOFF_README.txt` and compare
 `selected_bgcs` with actual archive members. A selected-ID count is not an archive-region
-count. Check the full region identities and filenames; filename collisions can also
-change what the handoff contains.
+count. Check the full region identities and filenames. Top-N selection refuses multiple
+crosswalk files or conflicting mappings for a repeated alias. The ZIP writer refuses
+region basename collisions for the files considered for inclusion, including case-only
+collisions.
 
 To move several packages with their catalog, use
 [private project export](PROJECT_CATALOG.md#export-and-test-the-archive). It refuses an

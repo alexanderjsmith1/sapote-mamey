@@ -42,6 +42,44 @@ def _states(row):
     raw = json.loads(row['source_states']) if row['state'] == 'mixed_qualitative' else [row['state']]
     return ['−' if s == '-' else s for s in raw]
 
+# Card 466_bioassay_no_reading_label. Opt-in: BIOASSAY_MISSING_LABEL=no_reading. A cell with no record in the input table
+# (state n.t., source_states []) is "n.t." only when the strain sheets record n.t. for that strain and target group
+# (BIOASSAY_RECORDED_STATES=<tsv> from tools/strain_sheet_assay_states.py: strain, target_group, recorded_state; the sheets
+# have Candida and MRSA columns only, no species and no material). With nothing recorded anywhere it reads "no reading".
+# A recorded n.t. in the input table keeps "n.t."; qualitative + and - are untouched. Default (unset): unchanged.
+NO_READING = 'no reading'
+
+
+def _no_reading_on():
+    return os.environ.get('BIOASSAY_MISSING_LABEL', '') == 'no_reading'
+
+
+def target_group(target):
+    """Strain-sheet column for an assay target: 'Candida' (any Candida species), 'MRSA', or None (no sheet column)."""
+    t = (target or '').lower()
+    return 'MRSA' if 'mrsa' in t else 'Candida' if 'candida' in t or 'albicans' in t or 'auris' in t else None
+
+
+_RECORDED = None
+
+
+def recorded_state(strain, target):
+    """The strain sheet's recorded state for this strain and target group ('' when none or no sheet column)."""
+    global _RECORDED
+    if _RECORDED is None:
+        path = os.environ.get('BIOASSAY_RECORDED_STATES', '')
+        _RECORDED = {}
+        if path:
+            for r in csv.DictReader(open(path, encoding='utf-8'), delimiter='\t'):
+                _RECORDED[(r['strain'].strip(), r['target_group'].strip())] = r['recorded_state'].strip()
+    g = target_group(target)
+    return _RECORDED.get((strain, g), '') if g else ''
+
+
+def _no_record(row):
+    return row.get('state') == 'n.t.' and json.loads(row.get('source_states') or '[]') == []
+
+
 def empty_cell_label(missing):
     """Label for a cell with no numeric reading: its recorded state(s), from +, −, n.t. and blank only."""
     states = [s for r in missing for s in _states(r)]
@@ -49,6 +87,11 @@ def empty_cell_label(missing):
     if qual:
         return '/'.join(qual)
     if not states or set(states) == {'n.t.'}:
+        if _no_reading_on() and missing and all(_no_record(r) for r in missing):
+            # n.t. only when every isolate behind the tile has a recorded n.t. on its strain sheet; otherwise no reading
+            if all(recorded_state(r.get('strain', ''), r.get('target', '')) == 'n.t.' for r in missing):
+                return 'n.t.'
+            return NO_READING
         return 'n.t.'
     return ''
 
@@ -338,7 +381,11 @@ def cli(kind, r_script, argv=None):
     labels = {'strong': ' Labelled points: isolates with at least 80% inhibition of both targets.',
               'none': ' Points are not labelled; per-isolate values are in plot_data.tsv.',
               'nonzero': ' Labelled points: every isolate not at 0% inhibition of both targets.',
-              'either': ' Labelled points: every isolate with at least 80% inhibition of either target.'}.get(profile.get('a04_point_labels'), '') if kind == 'A04' else ''
+              'either': ' Labelled points: every isolate with at least 80% inhibition of either target.',
+              'genus': ' Labelled points: every isolate with a 16S genus. Labels of isolates near 0% MRSA are set in a row below '
+                       'the axis, and labels of isolates near 0% Candida in a column left of it, each joined to its point by a '
+                       'line. Isolates with no 16S sequence are not labelled.'}.get(
+                  'genus' if a.point_labels == 'genus' else profile.get('a04_point_labels'), '') if kind == 'A04' else ''
     per = 'Each point is one fraction (one fraction-plate well); ' if kind == 'A07' else ''
     if kind == 'A01' and x_axis == 'share':
         min_n = int(profile.get('a01_share_min_isolates') or 3)

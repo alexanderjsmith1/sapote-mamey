@@ -4,6 +4,7 @@ payload is executed; the outside path is never created."""
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,8 @@ def denied(cmd, project):
                "hook_event_name": "PreToolUse"}
     env = {k: v for k, v in os.environ.items() if k != "SAPOTE_WORKSPACE_ROOT"}
     env["CLAUDE_PROJECT_DIR"] = str(project)
-    r = subprocess.run(["python3", str(HOOK)], input=json.dumps(payload), capture_output=True, text=True, env=env)
+    r = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr
     return '"deny"' in r.stdout
 
 

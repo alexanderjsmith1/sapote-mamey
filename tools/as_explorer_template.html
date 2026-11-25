@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AS explorer v9</title>
+<style>
+:root{
+  --bg:#f6f7f5; --panel:#ffffff; --fg:#1c2421; --muted:#5d6a65; --line:#d9dfdc;
+  --accent:#1f6f62; --accent-soft:#e2efec; --far:#b5532f; --far-soft:#f6e6de;
+  --body:system-ui, -apple-system, "Segoe UI", sans-serif; --mono:ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#121715; --panel:#19201d; --fg:#e4ebe8; --muted:#97a6a0; --line:#2c3632;
+  --accent:#6cc2b1; --accent-soft:#1e3330; --far:#e8916c; --far-soft:#3a2720; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121715; --panel:#19201d; --fg:#e4ebe8; --muted:#97a6a0; --line:#2c3632;
+  --accent:#6cc2b1; --accent-soft:#1e3330; --far:#e8916c; --far-soft:#3a2720; color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.5}
+.wrap{max-width:1000px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:clamp(26px,4.5vw,36px);line-height:1.1;margin:0 0 8px;font-weight:650}
+.lede,.read{color:var(--muted);max-width:70ch;margin:0 0 6px}
+.read{font-size:14px} .read b{color:var(--fg);font-weight:600}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+.tab{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:6px;padding:7px 12px;cursor:pointer}
+.tab[aria-selected=true]{border-color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent);font-weight:600}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px 0 10px;border-bottom:1px solid var(--line);margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+@media (max-width:700px){.row.scroll{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.row.scroll::-webkit-scrollbar{display:none}.row.scroll>*{flex:0 0 auto}}
+input[type=search],select{font:inherit;font-size:14px;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+input[type=search]{flex:1 1 260px;min-width:0}
+.chip{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:999px;padding:4px 11px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.count{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.list{display:flex;flex-direction:column;gap:6px;margin-top:14px}
+details{background:var(--panel);border:1px solid var(--line);border-radius:8px}
+summary{list-style:none;cursor:pointer;padding:10px 12px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:baseline}
+summary::-webkit-details-marker{display:none}
+.nm{font-family:var(--mono);font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.ds{font-size:13.5px;color:var(--fg);margin-top:1px}
+.tg{font-size:12px;color:var(--muted);letter-spacing:.02em}
+.nums{font-family:var(--mono);font-size:13px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.med{display:inline-block;min-width:4.6em;padding:1px 6px;border-radius:4px;background:var(--accent-soft);color:var(--fg)}
+.med.far{background:var(--far-soft)}
+@media (max-width:560px){summary{grid-template-columns:1fr}.nums{text-align:left;white-space:normal}}
+.ctx{padding:10px 12px;border-top:1px solid var(--line);display:grid;gap:6px;font-size:13.5px}
+.ctx dt{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.ctx dd{margin:0 0 4px;overflow-wrap:anywhere}
+.pd{font:inherit;font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:4px;padding:1px 6px;margin:1px 3px 1px 0;cursor:pointer}
+.pd:hover{border-color:var(--accent)}
+.tbl{overflow-x:auto;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:500;white-space:nowrap}
+td.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+td.id{font-family:var(--mono);font-size:12px;min-width:24ch;overflow-wrap:anywhere}
+td.id b{font-family:var(--body);font-size:13px}
+td.far{color:var(--far);font-weight:600}
+td.dm{font-family:var(--mono);font-size:11.5px;color:var(--muted);min-width:18ch;overflow-wrap:anywhere}
+.gid{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.morebar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;margin-top:14px}
+.more{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 14px;cursor:pointer}
+.foot{margin-top:28px;font-size:13px;color:var(--muted);max-width:76ch}
+.bd{font-size:12px;letter-spacing:.08em;color:var(--accent);white-space:nowrap}
+.legend{font-size:13px;color:var(--muted);margin:6px 0 0;display:flex;flex-wrap:wrap;gap:4px 14px}
+.legend b{color:var(--accent);font-weight:600}
+svg.map{width:100%;height:auto;display:block;margin:10px 0 4px;background:var(--panel)}
+svg.map text{font-family:var(--body);font-size:11px;fill:var(--muted)}
+svg.map .g{cursor:pointer} svg.map .g:hover{opacity:.75}
+.tip{position:fixed;z-index:20;max-width:360px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.15);pointer-events:none}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);margin:0 0 6px}
+.key i{display:inline-block;width:14px;height:10px;margin-right:4px;vertical-align:middle;border:1px solid var(--line)}
+label.ck{font-size:13px;color:var(--fg);display:inline-flex;gap:5px;align-items:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>AS explorer v9</h1>
+  <p class="lede">Every protein domain found on the genes of the antiSMASH regions of the sequenced AS isolates. Each row is one domain. Open it to see which strains carry it, the region classes and enzyme families it sits in, the domains it shares genes with, and every gene.</p>
+  <p class="read"><b>How to read it.</b> A domain is a profile match on a protein, from Pfam, TIGRFAM or antiSMASH's own biosynthetic profiles. It suggests a class of function, not a product. <b>Strains</b>, <b>regions</b> and <b>genes</b> count where the domain was found. <b>BLASTp</b> is the median, over those genes, of each gene's mean identity to its top 10 hits in ClusteredNR or nr. Lower means further from anything deposited, and values under 70% are marked. <b>Motifs</b> are antiSMASH's short sub-domain profiles (for example adenylation-domain motifs and condensation-domain subtypes), hidden until you switch them on. The second tab groups genes by the exact set of domains they carry.</p>
+  <div class="tabs" role="tablist">
+    <button class="tab" id="tab-d" role="tab" aria-selected="true" type="button">Domains</button>
+    <button class="tab" id="tab-c" role="tab" aria-selected="false" type="button">Domain sets on one gene</button>
+    <button class="tab" id="tab-m" role="tab" aria-selected="false" type="button">Locus maps v9</button>
+  </div>
+  <div class="bar">
+    <div class="row">
+      <input id="q" type="search" placeholder="Search domain, description, clan, family or strain (e.g. halogenase, PKS_KS, AS-705, CL0123)" autocomplete="off" aria-label="Search">
+      <select id="sort" aria-label="Sort"></select>
+      <select id="cat" aria-label="Category"><option value="">All categories</option></select>
+    </div>
+    <div class="row scroll" id="libs"></div>
+    <div class="row scroll" id="blocks"></div>
+    <div class="count" id="count"></div>
+    <div class="legend" id="legend"><span><b>▲</b> region reaches a contig edge</span><span><b>◆</b> region resembles a characterized cluster</span><span><b>↔</b> split-locus link (RG-GMCI high)</span><span><b>✚</b> GECCO calls a cluster here</span><span><b>●</b> gene BLASTp top-10 mean below 70%</span><span><b>✱</b> domain found in one strain only</span></div>
+  </div>
+  <div class="tip" id="tip" hidden></div>
+  <div class="list" id="list"></div>
+  <div class="morebar" id="morebar" hidden><span class="count" id="shown"></span><button class="more" id="more" type="button">Show 60 more</button><button class="more" id="all" type="button">Show all</button></div>
+  <p class="foot" id="foot"></p>
+</div>
+<script>
+const D = __DATA__;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = v => v == null ? "" : (Math.round(v * 10) / 10).toFixed(1);
+const R = D.regions, G = D.genes, DM = D.doms;   // DM[i] = [name, lib, desc, src, cat, genes, strains, regions, med, below, acc, clan, clanName, blocks]
+const LIBN = {Pfam:"Pfam", TIGRFAM:"TIGRFAM", antiSMASH:"antiSMASH domain", other:"Other profile", motif:"antiSMASH motif"};
+const dg = DM.map(() => []); G.forEach((g, i) => g[9].forEach(d => dg[d].push(i)));
+const dStr = DM.map((_, d) => { const s = new Set(); dg[d].forEach(i => s.add(R[G[i][0]][0])); return s; });
+const hayD = DM.map((x, d) => [x[0], x[2], x[4], x[10], x[11], x[12], ...dStr[d]].join(" ").toLowerCase());
+let view = "d", page = 1; const PER = 60;
+const BG = D.badge, LOC = D.loc, MAPI = new Map(D.maps.map((m, k) => [m[0], k]));
+const rBadges = ri => (BG[ri][0] ? "▲" : "") + (BG[ri][1] ? "◆" : "") + (BG[ri][2] ? "↔" : "") + (BG[ri][3] ? "✚" : "");
+const gBadge = gi => gi >= 0 && G[gi][5] != null && G[gi][5] < 70 ? "●" : "";
+const oneDom = gi => gi >= 0 && G[gi][9].some(d => !isMotif(d) && DM[d][6] === 1) ? "✱" : "";
+const libSel = new Set(["Pfam","TIGRFAM","antiSMASH","other"]), blkSel = new Set(); let oneStrain = false;
+function chip(parent, label, on, fn){ const b = document.createElement("button"); b.className = "chip"; b.type = "button"; b.textContent = label; b.setAttribute("aria-pressed", on); b.onclick = () => { fn(b); page = 1; render(); }; parent.appendChild(b); return b; }
+Object.entries(LIBN).forEach(([k, n]) => chip($("libs"), `${n} (${(D.info.libs[k]||0).toLocaleString()})`, libSel.has(k), b => { libSel.has(k) ? libSel.delete(k) : libSel.add(k); b.setAttribute("aria-pressed", libSel.has(k)); }));
+["Bee/wasp","Moss","Attine"].forEach(k => chip($("blocks"), `Found in ${k}`, false, b => { blkSel.has(k) ? blkSel.delete(k) : blkSel.add(k); b.setAttribute("aria-pressed", blkSel.has(k)); }));
+chip($("blocks"), "In one strain only", false, b => { oneStrain = !oneStrain; b.setAttribute("aria-pressed", oneStrain); });
+D.info.catorder.filter(c => DM.some(x => x[4] === c)).forEach(c => { const o = document.createElement("option"); o.value = c; o.textContent = c; $("cat").appendChild(o); });
+const SORTS = {d:[["strains","Most strains first"],["genes","Most genes first"],["far","Lowest BLASTp first"],["rare","Fewest strains first"],["az","Name A–Z"]],
+               c:[["genes","Most genes first"],["strains","Most strains first"],["far","Lowest BLASTp first"],["rare","Fewest strains first"],["az","Name A–Z"]]};
+function setSorts(){ $("sort").innerHTML = SORTS[view].map(([k,n]) => `<option value="${k}">${n}</option>`).join(""); }
+const isMotif = d => DM[d][1] === "motif";
+const med = xs => { const v = xs.filter(x => x != null).sort((a,b) => a-b); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m-1] + v[m]) / 2; };
+// domain sets: each gene's non-motif domains, as one key
+let SETS = null;
+function buildSets(){
+  const m = new Map();
+  G.forEach((g, i) => { const ds = g[9].filter(d => !isMotif(d)); if (!ds.length) return; ds.sort((a,b) => DM[a][0].localeCompare(DM[b][0])); const k = ds.join(","); if (!m.has(k)) m.set(k, {ds, genes:[]}); m.get(k).genes.push(i); });
+  SETS = [...m.values()].map(s => { const st = new Set(s.genes.map(i => R[G[i][0]][0])); const bl = new Set(s.genes.map(i => R[G[i][0]][5]));
+    return {...s, strains: st, blocks: bl, med: med(s.genes.map(i => G[i][5])), name: s.ds.map(d => DM[d][0]).join(" + "), hay: [s.ds.map(d => DM[d][0]+" "+DM[d][2]).join(" "), ...st].join(" ").toLowerCase()}; });
+}
+function render(){
+  const q = $("q").value.toLowerCase().split(/\s+/).filter(Boolean), cat = $("cat").value, s = $("sort").value, list = $("list");
+  list.innerHTML = "";
+  if (view === "d"){
+    let rows = DM.map((x, d) => d).filter(d => libSel.has(DM[d][1]) && (!cat || DM[d][4] === cat) && (!blkSel.size || [...blkSel].some(b => DM[d][13].includes(b))) && (!oneStrain || DM[d][6] === 1) && q.every(t => hayD[d].includes(t)));
+    const by = {strains:(a,b) => DM[b][6]-DM[a][6] || DM[b][5]-DM[a][5], genes:(a,b) => DM[b][5]-DM[a][5], far:(a,b) => (DM[a][8] ?? 999)-(DM[b][8] ?? 999), rare:(a,b) => DM[a][6]-DM[b][6] || DM[a][5]-DM[b][5], az:(a,b) => DM[a][0].localeCompare(DM[b][0])};
+    rows.sort(by[s]);
+    $("count").textContent = `${rows.length.toLocaleString()} domains, ${rows.reduce((t,d) => t + DM[d][5], 0).toLocaleString()} domain hits on genes`;
+    rows.slice(0, page * PER).forEach(d => {
+      const x = DM[d], far = x[8] != null && x[8] < 70, el = document.createElement("details");
+      el.innerHTML = `<summary><div><div class="nm">${esc(x[0])}</div>${x[2] ? `<div class="ds">${esc(x[2].length > 120 ? x[2].slice(0,118) + "…" : x[2])}</div>` : ""}
+        <div class="tg">${esc(x[4])} · ${esc(LIBN[x[1]])}${x[10] ? " " + esc(x[10]) : ""}${x[12] ? " · clan " + esc(x[12]) : ""}</div></div>
+        <div class="nums">${x[6]} strains · ${x[7]} regions · ${x[5]} genes · BLASTp <span class="med${far ? " far" : ""}">${x[8] == null ? "none yet" : fmt(x[8]) + "%"}</span></div></summary>`;
+      el.addEventListener("toggle", () => { if (el.open && !el.querySelector(".ctx")) el.insertAdjacentHTML("beforeend", domDetail(d)); });
+      list.appendChild(el);
+    });
+    pager(rows.length);
+  } else if (view === "m") {
+    let rows = R.map((_, i) => i).filter(i => (!blkSel.size || blkSel.has(R[i][5])) && (!onlyMaps || MAPI.has(i)) && q.every(t => hayR(i).includes(t)));
+    rows.sort((a, b) => (MAPI.has(b) - MAPI.has(a)) || R[a][0].localeCompare(R[b][0], undefined, {numeric: true}) || R[a][3].localeCompare(R[b][3]));
+    $("count").textContent = `${rows.length.toLocaleString()} regions, ${rows.filter(i => MAPI.has(i)).length} with a gap-rescue map`;
+    rows.slice(0, page * PER).forEach(i => {
+      const r = R[i], m = MAPI.has(i) ? D.maps[MAPI.get(i)] : null, el = document.createElement("details");
+      const c = m ? m[3] : null;
+      el.innerHTML = `<summary><div><div class="nm" style="font-size:13px">${esc(r[0])} / ${esc(r[1])} / ${esc(r[2])} / ${esc(r[3])} <span class="bd">${rBadges(i)}</span></div>
+        <div class="tg">${esc(r[4])} · ${esc(r[5])} · <i>${esc(r[6])}</i>${m ? ` · closest characterized cluster ${esc(m[1])} (${esc(m[2])})` : ""}</div></div>
+        <div class="nums">${LOC[i].length} genes${c ? ` · ${c.core} of ${c.reference_genes} reference genes in the region` : ""}</div></summary>`;
+      el.addEventListener("toggle", () => { if (el.open && !el.querySelector("svg")) el.insertAdjacentHTML("beforeend", locDetail(i)); });
+      list.appendChild(el);
+    });
+    pager(rows.length);
+  } else {
+    if (!SETS) buildSets();
+    let rows = SETS.filter(t => (!blkSel.size || [...blkSel].some(b => t.blocks.has(b))) && (!oneStrain || t.strains.size === 1) && (!cat || t.ds.some(d => DM[d][4] === cat)) && q.every(w => t.hay.includes(w)));
+    const by = {strains:(a,b) => b.strains.size-a.strains.size || b.genes.length-a.genes.length, genes:(a,b) => b.genes.length-a.genes.length, far:(a,b) => (a.med ?? 999)-(b.med ?? 999), rare:(a,b) => a.strains.size-b.strains.size || a.genes.length-b.genes.length, az:(a,b) => a.name.localeCompare(b.name)};
+    rows.sort(by[s]);
+    $("count").textContent = `${rows.length.toLocaleString()} domain sets, ${rows.reduce((t,x) => t + x.genes.length, 0).toLocaleString()} genes`;
+    rows.slice(0, page * PER).forEach(t => {
+      const far = t.med != null && t.med < 70, el = document.createElement("details");
+      el.innerHTML = `<summary><div><div class="nm">${esc(t.name)}</div><div class="tg">${t.ds.length} ${t.ds.length === 1 ? "domain" : "domains"} · ${esc([...t.blocks].join(", "))}</div></div>
+        <div class="nums">${t.strains.size} strains · ${t.genes.length} genes · BLASTp <span class="med${far ? " far" : ""}">${t.med == null ? "none yet" : fmt(t.med) + "%"}</span></div></summary>`;
+      el.addEventListener("toggle", () => { if (el.open && !el.querySelector(".tbl")) el.insertAdjacentHTML("beforeend", `<dl class="ctx"><div><dt>Strains</dt><dd>${countList(t.genes.map(i => R[G[i][0]][0]))}</dd></div><div><dt>Region classes</dt><dd>${countList(t.genes.flatMap(i => R[G[i][0]][4].split("; ").filter(Boolean)), 10)}</dd></div></dl>` + geneTable(t.genes, null)); });
+      list.appendChild(el);
+    });
+    pager(rows.length);
+  }
+}
+let onlyMaps = false;
+const HR = new Map();
+function hayR(i){ if (!HR.has(i)){ const m = MAPI.has(i) ? D.maps[MAPI.get(i)] : null; HR.set(i, [R[i].join(" "), m ? m[1] + " " + m[2] : "", LOC[i].map(x => x[0]).join(" ")].join(" ").toLowerCase()); } return HR.get(i); }
+const KC = {biosynthetic:"#1f6f62", "biosynthetic-additional":"#6cc2b1", transport:"#4a6fa5", regulatory:"#b5532f", resistance:"#8a5fa8", "":"#b8bfc9"};
+const SC = {core:["#2f4b7c","in the region"], oc:["#d9a441","on another contig"], nc:["#c9ced6","matched more strongly elsewhere, not counted (ruling 696)"], nf:["transparent","not found"]};
+function locDetail(i){
+  const genesL = LOC[i], m = MAPI.has(i) ? D.maps[MAPI.get(i)] : null;
+  const W = 960, L = 10, Wd = W - 2 * L, lo = Math.min(...genesL.map(x => Math.min(x[1], x[2]))), hi = Math.max(...genesL.map(x => Math.max(x[1], x[2])));
+  const X = v => L + (v - lo) / Math.max(1, hi - lo) * Wd;
+  const pos = new Map(); let out = [];
+  genesL.forEach(([lt, a, b, st, kind, gi], k) => {
+    const x1 = X(Math.min(a, b)), x2 = X(Math.max(a, b)), y = 34, h = 16, tip = Math.min(8, (x2 - x1) * 0.4);
+    const pts = st === 1 ? `${x1},${y} ${x2 - tip},${y} ${x2},${y + h / 2} ${x2 - tip},${y + h} ${x1},${y + h}` : st === -1 ? `${x1 + tip},${y} ${x2},${y} ${x2},${y + h} ${x1 + tip},${y + h} ${x1},${y + h / 2}` : `${x1},${y} ${x2},${y} ${x2},${y + h} ${x1},${y + h}`;
+    pos.set(lt, (x1 + x2) / 2);
+    out.push(`<polygon class="g" data-gi="${gi}" data-lt="${esc(lt)}" points="${pts}" fill="${KC[kind] ?? KC[""]}" stroke="var(--panel)" stroke-width="0.6"/>`);
+    const b2 = gBadge(gi) + oneDom(gi); if (b2) out.push(`<text x="${(x1 + x2) / 2}" y="${y - 4}" text-anchor="middle" style="fill:var(--accent)">${b2}</text>`);
+  });
+  out.unshift(`<text x="${L}" y="14">${esc(R[i][0])} / ${esc(R[i][1])} / ${esc(R[i][2])} / ${esc(R[i][3])} · ${(hi - lo + 1).toLocaleString()} bp</text>`);
+  let H = 64;
+  if (m){
+    const refs = m[4], tot = refs.reduce((t, x) => t + Math.max(x[1], 60), 0); let cx = L; const ry = 120, rh = 14;
+    out.push(`<text x="${L}" y="${ry - 8}">${esc(m[1])} (${esc(m[2])}), ${refs.length} reference genes in cluster order</text>`);
+    refs.forEach((x, k) => {
+      const w = Math.max(x[1], 60) / tot * Wd, s = SC[x[5]];
+      out.push(`<rect class="g" data-ref="${MAPI.get(i)},${k}" x="${cx}" y="${ry}" width="${Math.max(1, w - 1)}" height="${rh}" fill="${s[0]}" stroke="${x[5] === "nf" ? "var(--muted)" : "var(--panel)"}" stroke-width="0.6"/>`);
+      if (x[5] === "core" && pos.has(x[3])) out.push(`<line x1="${cx + w / 2}" y1="${ry}" x2="${pos.get(x[3])}" y2="50" stroke="${s[0]}" stroke-opacity="${x[4] == null ? .5 : Math.max(.25, x[4] / 100)}" stroke-width="1"/>`);
+      cx += w;
+    });
+    H = ry + rh + 8;
+  }
+  const svg = `<svg class="map" viewBox="0 0 ${W} ${H}" role="img" aria-label="Locus map">${out.join("")}</svg>`;
+  const key = `<div class="key">${Object.entries({biosynthetic:"biosynthetic", "biosynthetic-additional":"biosynthetic-additional", transport:"transport", regulatory:"regulatory", resistance:"resistance", "":"other"}).map(([k, n]) => `<span><i style="background:${KC[k]}"></i>${n}</span>`).join("")}${m ? Object.values(SC).map(([c, n]) => `<span><i style="background:${c}"></i>reference gene ${n}</span>`).join("") : ""}</div>`;
+  const c = m ? m[3] : null;
+  const cnt = c ? `<dl class="ctx"><div><dt>Gap rescue counts (ruling 696)</dt><dd>${c.reference_genes} reference genes: ${c.core} in the region, ${c.clear} found clearly and ${c.ambiguous} ambiguously on other contigs, ${c.not_found} not found, ${c.set_aside} set aside${+c.shared_weaker ? `, ${c.shared_weaker} matched more strongly to another reference gene (not counted)` : ""}. Lines join each reference gene to its match in the region; a darker line is a higher identity.</dd></div></dl>` : `<p class="read">No gap-rescue map was drawn for this region. Genes are drawn from its Mamey package.</p>`;
+  const gt = genesL.filter(x => x[5] >= 0).map(x => x[5]);
+  return key + svg + cnt + (gt.length ? geneTable(gt, null) : "");
+}
+document.addEventListener("mousemove", e => {
+  const t = e.target.closest && e.target.closest("svg.map .g"), tip = $("tip");
+  if (!t){ tip.hidden = true; return; }
+  let h = "";
+  if (t.dataset.ref){ const [mi, k] = t.dataset.ref.split(",").map(Number), x = D.maps[mi][4][k];
+    h = `<b>${esc(x[0])}</b> · ${x[1]} aa<br>${esc(x[2])}<br>${x[5] === "nf" ? "Not found in this genome" : `${esc(x[3])} · ${x[8] ? esc(x[8]) + "% identity" : ""}<br><span class="gid">${esc(x[6])}</span>`}`;
+  } else { const gi = +t.dataset.gi;
+    h = `<b>${esc(t.dataset.lt)}</b>` + (gi >= 0 ? ` · ${G[gi][2]} aa<br>${esc(D.fams[G[gi][3]])}<br><span class="gid">${G[gi][9].filter(d => !isMotif(d)).map(d => DM[d][0]).join(", ")}</span><br>BLASTp top-10 ${G[gi][5] == null ? "not yet" : fmt(G[gi][5]) + "%"}` : "<br>no domain on this gene");
+  }
+  tip.innerHTML = h; tip.hidden = false; tip.style.left = Math.min(e.clientX + 14, innerWidth - 380) + "px"; tip.style.top = (e.clientY + 14) + "px";
+});
+function countList(xs, top){ const c = new Map(); xs.forEach(x => c.set(x, (c.get(x)||0) + 1)); let e = [...c].sort((a,b) => b[1]-a[1] || String(a[0]).localeCompare(String(b[0]))); const more = top && e.length > top ? e.length - top : 0; if (top) e = e.slice(0, top); return e.map(([k,n]) => `${esc(k)} (${n})`).join(" · ") + (more ? ` · and ${more} more` : ""); }
+function domDetail(d){
+  const x = DM[d], gs = dg[d];
+  const partners = new Map(); gs.forEach(i => G[i][9].forEach(p => { if (p !== d && (libSel.has("motif") || !isMotif(p))) partners.set(p, (partners.get(p)||0) + 1); }));
+  const pt = [...partners].sort((a,b) => b[1]-a[1]).slice(0, 14).map(([p,n]) => `<button class="pd" type="button" data-d="${p}" title="${esc(DM[p][2])}">${esc(DM[p][0])} ${n}</button>`).join("");
+  return `<dl class="ctx">
+    <div><dt>What the domain is</dt><dd>${x[2] ? esc(x[2]) + ` <span class="gid">Source: ${esc(x[3])}</span>` : "No description in Pfam, TIGRFAM or antiSMASH."}</dd></div>
+    <div><dt>Library and category</dt><dd>${esc(LIBN[x[1]])}${x[10] ? " " + esc(x[10]) : ""}${x[11] ? ` · Pfam clan ${esc(x[11])} (${esc(x[12])})` : ""} · category ${esc(x[4])} <span class="gid">(Sapote-Mamey domain dictionary)</span></dd></div>
+    <div><dt>Strains (${x[6]})</dt><dd>${countList(gs.map(i => R[G[i][0]][0]))}</dd></div>
+    <div><dt>Region classes of these genes</dt><dd>${countList(gs.flatMap(i => R[G[i][0]][4].split("; ").filter(Boolean)), 10)}</dd></div>
+    <div><dt>Enzyme families of these genes</dt><dd>${countList(gs.map(i => D.fams[G[i][3]]), 8)}</dd></div>
+    <div><dt>Domains on the same genes (genes shared)</dt><dd>${pt || "none"}</dd></div>
+  </dl>` + geneTable(gs, d);
+}
+function geneRow(i, self){
+  const g = G[i], r = R[g[0]];
+  const other = g[9].filter(p => p !== self && !isMotif(p)).map(p => DM[p][0]).join(", ");
+  return `<tr><td class="id"><b>${esc(r[0])}</b> / ${esc(r[1])} / ${esc(r[2])} / ${esc(r[3])} / ${esc(g[1])} <span class="bd">${rBadges(g[0])}${gBadge(i)}${oneDom(i)}</span><br><button class="pd" type="button" data-loc="${g[0]}">Open locus map</button></td><td class="n">${g[2] || ""}</td>
+    <td>${esc(D.fams[g[3]])}<div class="gid">${esc(D.cats[g[4]])}</div></td><td class="dm">${esc(other)}</td>
+    <td class="n${g[5] != null && g[5] < 70 ? " far" : ""}">${g[5] == null ? "not yet" : fmt(g[5])}</td>
+    <td>${g[6] >= 0 ? `<i>${esc(D.orgs[g[6]])}</i> <span class="gid">${fmt(g[7])}% · ${esc(g[8])}</span>` : '<span class="gid">none yet</span>'}</td><td>${esc(r[4])}</td></tr>`;
+}
+let TID = 0;
+function geneTable(gs, self){
+  const ms = gs.slice().sort((a,b) => (G[a][5] ?? 999) - (G[b][5] ?? 999));
+  const id = "t" + (++TID);
+  const rest = ms.length > 50 ? `<div class="morebar"><button class="more" type="button" data-t="${id}" data-g="${ms.slice(50).join(",")}" data-s="${self ?? ""}">Show all ${ms.length} genes</button></div>` : "";
+  return `<div class="tbl"><table><thead><tr><th>Gene (strain / contig / region / BGC / locus)</th><th>aa</th><th>Family</th><th>Other domains</th><th>BLASTp top-10</th><th>Top hit</th><th>Region classes</th></tr></thead><tbody id="${id}">${ms.slice(0, 50).map(i => geneRow(i, self)).join("")}</tbody></table></div>${rest}`;
+}
+document.addEventListener("click", e => {
+  const lb = e.target.closest(".pd[data-loc]"); if (lb){ const i = +lb.dataset.loc; view = "m"; selTab(); $("q").value = R[i].slice(0, 4).join(" / ").toLowerCase().split(" / ").join(" "); page = 1; render(); const first = $("list").querySelector("details"); if (first) first.open = true; window.scrollTo(0, 0); return; }
+  const p = e.target.closest(".pd"); if (p){ const d = +p.dataset.d; view = "d"; selTab(); $("q").value = DM[d][0]; libSel.add(DM[d][1]); syncLib(); page = 1; render(); const first = $("list").querySelector("details"); if (first && DM[d][0]) first.open = true; return; }
+  const b = e.target.closest("button.more[data-t]"); if (b){ const tb = $(b.dataset.t), self = b.dataset.s === "" ? null : +b.dataset.s;
+    tb.insertAdjacentHTML("beforeend", b.dataset.g.split(",").map(Number).map(i => geneRow(i, self)).join("")); b.parentElement.remove(); }
+});
+function syncLib(){ [...$("libs").children].forEach((b, i) => b.setAttribute("aria-pressed", libSel.has(Object.keys(LIBN)[i]))); }
+function pager(n){ const shown = Math.min(n, page * PER); $("morebar").hidden = n <= PER; $("shown").textContent = `Showing ${shown.toLocaleString()} of ${n.toLocaleString()}`; $("more").hidden = $("all").hidden = shown >= n; }
+function selTab(){ ["d","c","m"].forEach(k => $("tab-" + k).setAttribute("aria-selected", view === k)); $("libs").hidden = view !== "d"; $("sort").hidden = $("cat").hidden = view === "m"; if (view !== "m") setSorts(); }
+$("more").onclick = () => { page++; render(); }; $("all").onclick = () => { page = 1e6; render(); };
+$("tab-d").onclick = () => { view = "d"; page = 1; selTab(); render(); };
+$("tab-c").onclick = () => { view = "c"; page = 1; selTab(); render(); };
+$("tab-m").onclick = () => { view = "m"; page = 1; selTab(); render(); };
+chip($("blocks"), "Only regions with a gap-rescue map", false, b => { onlyMaps = !onlyMaps; b.setAttribute("aria-pressed", onlyMaps); });
+$("q").addEventListener("input", () => { page = 1; render(); }); $("sort").onchange = () => { page = 1; render(); }; $("cat").onchange = () => { page = 1; render(); };
+$("foot").textContent = `Locus maps v9: ${D.info.maps} gap-rescue maps drawn from the filed gene tables of BGC pages 2026-11-17 (ruling 696), each checked against its gene_table_counts.tsv; every other region is drawn from its Mamey package gene context. Badges are recorded facts from the locus manifest and the enzyme catalog, not judgments. ${D.info.domains.toLocaleString()} domains on ${D.info.genes.toLocaleString()} genes in ${D.info.regions.toLocaleString()} antiSMASH regions of ${D.info.genomes} genomes (AS-320 and AS-385 left out, as in the thesis). The thesis counts 2,324 regions; the one not here is AS-956 / NODE_953_length_2002_cov_11.294545 / region001 / BGC047, on a low-coverage contig the catalog leaves out (ruling 625). Genes, domains, families, categories and BLASTp values come from the AS enzyme catalog (ENZYME_GENES.tsv), read from each strain's Mamey package of its antiSMASH ZIP of record, with low-coverage contigs left out. Pfam text and clans are Pfam 39.0. TIGRFAM and antiSMASH text is antiSMASH's own. Categories are the Sapote-Mamey domain dictionary. Each gene is named as strain / contig / region / BGC alias / locus tag.`;
+setSorts(); render();
+</script>
+</body>
+</html>

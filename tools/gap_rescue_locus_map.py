@@ -58,6 +58,22 @@ CLASS_FILL = {"biosynthetic core": "#F7D9A8", "tailoring": "#D9EBC9", "regulator
               "resistance": "#F4CCCC", "housekeeping": "#E2E4E8", "other": "#F1F2F4", "hypothetical": "#FFFFFF"}
 CLASS_ORDER = ["biosynthetic core", "tailoring", "regulator", "transport", "resistance", "housekeeping", "other",
                "hypothetical"]
+CLASS_UNCLEAR_LABEL = "Class unclear"
+
+
+def class_label(c: str) -> str:
+    """Ruling 693: a key entry starts with a capital. The class keys stay lower case as data; only the drawn label changes."""
+    return c[:1].upper() + c[1:]
+
+
+_PRODUCT_LEAD = re.compile(r"^([a-z]{4,})(?=$|[\s\-/,(])")
+
+
+def product_case(name: str) -> str:
+    """Ruling 693: a grey product name starts with a capital ("Hypothetical protein", "Acyl-CoA dehydrogenase").
+    Only a lead of four or more lower-case letters that ends the word is raised, so gene symbols keep their case
+    (lomo14, vanR, sxnO2, orf) and so do names that start with a digit or a capital."""
+    return _PRODUCT_LEAD.sub(lambda m: m.group(1)[:1].upper() + m.group(1)[1:], name, count=1)
 # identity shading of the reference-to-strain bands; a figure that prints one shared key reads these (card
 # attine_452_gap_rescue_panel_figure), so the key and the maps cannot drift apart
 IDENTITY_RAMP = ("#EEF1F5", "#1F4E79")
@@ -269,6 +285,7 @@ def _blastp_label(row, other=None, name_chars=NAME_CHARS) -> str:
     name = name or "unnamed protein"   # a hit with no usable consensus name (12 Oct: was "no BLASTp name")
     if len(name) > name_chars:
         name = name[:name_chars - 1].rstrip() + "…"
+    name = product_case(name)   # ruling 693, after the cut so a shortened word keeps its case
     if other:
         return f"{name} ({other[0]} ref {other[1]:.0f}%)"
     db = DB_SHORT.get((row or {}).get("db", ""), (row or {}).get("db", "") or "nr")
@@ -301,6 +318,8 @@ def load_other_references(run_folder, core_identity):
             rows = list(csv.DictReader(open(sib / "gap_rescue.tsv"), delimiter="\t"))
         except OSError:
             continue
+        from gap_rescue_shared_protein import apply_one_protein_one_reference_gene
+        rows = apply_one_protein_one_reference_gene(rows)
         for r in rows:
             tag, st = r.get("best_locus") or "", r.get("status") or ""
             if not tag or st not in ("PRESENT_IN_CORE", "MISSING_FOUND_CLEAR"):
@@ -423,17 +442,24 @@ def anchor_gene(ref, drawn, prots, core_contig, name=None):
     return None
 
 
-def choose(ref, rows, splits, prots, core_contig, partner_contig=None, partner_rows=None):
+def choose(ref, rows, splits, prots, core_contig, partner_contig=None, partner_rows=None, draw_all_accepted=False):
     """-> (matches [(ref index, protein id, identity)], split info {ref index: (pid1, pid2, id1, id2)},
     ordered contig list, number of clear finds not drawn, secondary contigs).
     partner_contig: an RG-GMCI pair map. The partner contig is drawn next to the core and no other contig is pulled in,
     so the figure shows the pair and nothing else; every other find is counted as not drawn.
     partner_rows: the same gene table searched from the partner's side. Its in-region matches are drawn too, so a
-    reference gene matched in both fragments gets two ribbons: overlap shows as overlap, complement as complement."""
+    reference gene matched in both fragments gets two ribbons: overlap shows as overlap, complement as complement.
+    draw_all_accepted: False (default, unchanged) or True: on a contig the map already draws, an accepted match gets its
+    ribbon even when its reference gene is not a cluster gene (not named, or not biosynthetic when few genes are named);
+    mobile-element genes still get none. Which contigs are drawn does not change: the cluster-gene rule, the
+    SUPPORTED-contig rule, the partner-check exclusions, the reciprocal-best guard, the identity floors and MAX_EXTRA
+    all stay as they are."""
     # an unnamed find stays off a new contig even when SUPPORTED: partner support is adjacency, and a conserved housekeeping
     # operon from the reference's flanks is adjacent too (6 Oct screen: NADH dehydrogenase and topoisomerase genes on
     # phosphonoglycan maps). Tagging reference-flank finds is a separate step.
     cluster = cluster_genes(ref)
+    # which reference genes may carry a ribbon on a drawn contig other than the core; contig choice still uses cluster
+    ribbon = {k for k, g in enumerate(ref) if not MOBILE.search(g.get("product") or "")} if draw_all_accepted else cluster
     tag_to_pid = {p["tag"]: pid for pid, p in prots.items()}
     found, verdict = [], {}
     pid_of = lambda r: r.get("best_protein") if r.get("best_protein") in prots else tag_to_pid.get(r.get("best_locus"))
@@ -494,7 +520,7 @@ def choose(ref, rows, splits, prots, core_contig, partner_contig=None, partner_r
     secondary = {c for c in extra if best_by_contig[c] < PRIMARY_MIN_ID}
     shown = set(fixed) | set(extra)
     drawn = [m for m in found if prots[m[1]]["contig"] in shown and
-             (prots[m[1]]["contig"] in fixed or (m[0] in cluster and m[2] >= SECONDARY_MIN_ID))]
+             (prots[m[1]]["contig"] in fixed or (m[0] in ribbon and m[2] >= SECONDARY_MIN_ID))]
     not_drawn = len({(k, pid) for k, pid, _ in found} - {(k, pid) for k, pid, _ in drawn})
     ref_mid = lambda c: statistics.median((ref[k]["s"] + ref[k]["e"]) / 2 for k, pid, _ in drawn if prots[pid]["contig"] == c)
     order = fixed + sorted(extra, key=ref_mid)
@@ -767,7 +793,8 @@ def edge_side(region: dict, contig_len: int) -> str | None:
     return "left" if left and not right else "right" if right and not left else None
 
 
-STATUS_ORDER = ("PRESENT_IN_CORE", "MISSING_FOUND_CLEAR", "MISSING_FOUND_AMBIGUOUS", "MISSING_NOT_FOUND")
+STATUS_ORDER = ("PRESENT_IN_CORE", "MISSING_FOUND_CLEAR", "MISSING_FOUND_AMBIGUOUS", "MISSING_NOT_FOUND",
+                "SHARED_WEAKER_MATCH")
 SPLIT_STATUS = "SPLIT_ACROSS_CONTIG_ENDS"
 
 
@@ -850,11 +877,12 @@ def count_summary(rows, splits=(), core_identity: str = "", known_tags=None, edg
         if r.get("status") == "PRESENT_IN_CORE":
             prot.add(r.get("best_locus") or r.get("best_protein"))
     prot.discard(None); prot.discard("")
+    shared = {"shared_weaker": st["SHARED_WEAKER_MATCH"]} if st["SHARED_WEAKER_MATCH"] else {}
     return {"reference_genes": len(rows), "core": st["PRESENT_IN_CORE"], "core_proteins": len(prot),
             "clear": st["MISSING_FOUND_CLEAR"], "ambiguous": st["MISSING_FOUND_AMBIGUOUS"],
             "not_found": st["MISSING_NOT_FOUND"], "other": len(rows) - sum(st[k] for k in STATUS_ORDER),
             "set_aside": sum(1 for r in rows if r.get("partner_verdict") in EXCLUDED_VERDICTS),
-            "split": sum(1 for e in disp.values() if e["shown"]),
+            "split": sum(1 for e in disp.values() if e["shown"]), **shared,
             "core_crossing": sum(1 for i, r in enumerate(rows) if r.get("status") == "PRESENT_IN_CORE"
                                  and not (disp.get(i) or {}).get("shown")
                                  and (edge or {}).get(r.get("best_locus")) is not None)}
@@ -866,6 +894,8 @@ def count_sentence(c: dict, where: str = "the core") -> str:
     if c["core"]:
         s += f", on {c['core_proteins']} distinct protein{'' if c['core_proteins'] == 1 else 's'}"
     parts = [f"{c['clear']} found clearly elsewhere", f"{c['ambiguous']} found ambiguously", f"{c['not_found']} not found"]
+    if c.get("shared_weaker"):   # ruling 696: counted nowhere above
+        parts.append(f"{c['shared_weaker']} matched more strongly to another reference gene on the same protein")
     if c["other"]:
         parts.append(f"{c['other']} with another status")
     s += "; " + "; ".join(parts)
@@ -1030,11 +1060,88 @@ def named_ambiguous_contexts(identities, label, prots, regions, rows, drawn, cor
     return windows, records
 
 
+def split_gap_layout(segments, split_info, proteins, reference, face_split_gene=None, pair_map=False):
+    """Choose which drawn track edges may be marked as facing one another."""
+    from mamey.ref_completion import SPLIT_END_BP, _open_end_distance
+
+    def open_side(segment, entry):
+        first, second = entry[:2]
+        protein_id, terminus = (first, "C") if proteins[first]["contig"] == segment["contig"] else (second, "N")
+        protein = proteins[protein_id]
+        distance = _open_end_distance(protein, terminus)
+        if distance is None or distance > SPLIT_END_BP:
+            return None
+        strand = protein.get("source_strand", protein.get("strand"))
+        right = (terminus == "C") == (strand == 1)
+        includes_end = segment["hi"] == protein["contig_len"] if right else segment["lo"] == 0
+        if not includes_end:
+            return None
+        return right != segment["flip"]
+
+    def pair(entry):
+        return {proteins[protein]["contig"] for protein in entry[:2]}
+
+    selected = []
+    if face_split_gene is not None:
+        selected = [key for key in split_info if face_split_gene.casefold() in
+                    {short(reference[key]).casefold(), str(reference[key].get("name", "")).casefold()}]
+        if pair_map or len(selected) != 1:
+            raise ValueError("SPLIT_LAYOUT_HOLD: provide one uniquely named displayed split gene on a non-pair map")
+        entry = split_info[selected[0]]
+        pieces = pair(entry)
+        if len(pieces) != 2 or not pieces <= {s["contig"] for s in segments}:
+            raise ValueError("SPLIT_LAYOUT_HOLD: both pieces must be on distinct displayed contigs")
+        left, right = (s for s in segments if s["contig"] in pieces)
+
+        if any(open_side(s, entry) is None for s in (left, right)):
+            raise ValueError("SPLIT_LAYOUT_HOLD: both recorded open contig ends must be visible")
+
+        def option(a, b):
+            return not open_side(a, entry), open_side(b, entry)
+
+        original, reversed_order = option(left, right), option(right, left)
+        index = segments.index(left)
+        if sum(reversed_order) < sum(original):
+            left, right, original = right, left, reversed_order
+        segments = [s for s in segments if s["contig"] not in pieces]
+        segments[index:index] = [dict(s, flip=s["flip"] != flip, by_strand=True)
+                                 for s, flip in zip((left, right), original)]
+
+    gaps, unaligned = {}, []
+    gap_priority = [*selected, *(key for key in split_info if key not in selected)]
+    for key in gap_priority:
+        entry = split_info[key]
+        contigs = pair(entry)
+        positions = [i for i, s in enumerate(segments) if s["contig"] in contigs]
+        if len(positions) != 2 or positions[1] - positions[0] != 1:
+            unaligned.append(short(reference[key]))
+            continue
+        for index, want_right in zip(positions, (True, False)):
+            segment = segments[index]
+            side = open_side(segment, entry)
+            if not segment["by_strand"] and side is not None and side != want_right:
+                segment["flip"] = not segment["flip"]
+    # A later split on a shared contig may have changed an earlier decision.
+    for key in gap_priority:
+        entry = split_info[key]
+        contigs = pair(entry)
+        positions = [i for i, s in enumerate(segments) if s["contig"] in contigs]
+        if len(positions) != 2 or positions[1] - positions[0] != 1:
+            continue
+        left, right = (segments[i] for i in positions)
+        edge = tuple(positions)
+        if open_side(left, entry) is True and open_side(right, entry) is False and edge not in gaps:
+            gaps[edge] = key
+        else:
+            unaligned.append(short(reference[key]))
+    return segments, gaps, unaligned
+
+
 def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name, out_png, out_pdf=None, pdf_pages=None,
                    partner=None, pair_note="", partner_rows=None, link_label="RG-GMCI link", link_colour=LINK,
                    anchor=None, context_partners=False, gene_names=None, other_refs=None, print_width=None,
                    row_label=None, trim_kb=None, panel=False, key=True, named_contigs=None, gecco=None,
-                   scale_bar_up=False, ref_gecco=None):
+                   scale_bar_up=False, ref_gecco=None, draw_all_accepted=False, face_split_gene=None):
     """rows, splits: gap_directed_rescue tables (dicts; strings or typed). prots, regions, core: its genome structures.
     partner: a second region (same keys as core) for an RG-GMCI pair map. Fragment A (the core) is turned so its contig
     end faces right, fragment B so its contig end faces left, with a link marker between them. The marker is
@@ -1061,11 +1168,14 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
     the gene-class legend, for a figure that prints one shared key; panel only. The scale bar is always drawn.
     ref_gecco: None (default, unchanged) or load_reference_gecco(...): the same GECCO track for the reference record, drawn
     under the reference row; the ribbons then start below it.
+    draw_all_accepted: False (default, unchanged) or True: see choose(). Not used for pair maps.
     gecco: None (default, unchanged) or load_gecco(...): a GECCO track under the strain row (per-gene probability boxes
     and a line under the genes of each GECCO cluster); the strain-gene labels move down by the strip's height.
     scale_bar_up: False (default, unchanged) or True: the 5 kb bar sits on the line of the contig captions, at the
     right, instead of under them, when it touches none of them (owner, 19 Oct, Moss Fig. 5: "5 kb can move up")."""
     print_width_inches(print_width)   # refuses an unknown name or an out-of-range number
+    if draw_all_accepted and partner:
+        raise ValueError("GAP_RESCUE_MAP_DRAW_ALL: draw_all_accepted is not used for pair maps")
     if panel and print_width is None:
         raise ValueError("GAP_RESCUE_MAP_PANEL: panel needs a print width ('single' or 'double')")
     if not key and not panel:
@@ -1084,8 +1194,12 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
     plt.rcParams["font.sans-serif"] = ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"]
     ref, ref_len = reference_genes(ref_gbk)
     core_contig = core["contig"]
+    from gap_rescue_shared_protein import apply_one_protein_one_reference_gene   # ruling 696; idempotent
+    rows = apply_one_protein_one_reference_gene(rows)
+    partner_rows = apply_one_protein_one_reference_gene(partner_rows) if partner_rows else partner_rows
     drawn, split_info, order, not_drawn, secondary = choose(ref, rows, splits, prots, core_contig,
-                                                            partner["contig"] if partner else None, partner_rows)
+                                                            partner["contig"] if partner else None, partner_rows,
+                                                            draw_all_accepted=draw_all_accepted)
     if partner:  # a pair map shows the two regions only: a match elsewhere on either contig is counted, not drawn
         win = {core_contig: (core["start"] - 2500, core["end"] + 2500),
                partner["contig"]: (partner["start"] - 2500, partner["end"] + 2500)}
@@ -1173,19 +1287,8 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
     # the two pieces of a split gene face each other across the gap, and the two ends of a pair link face each other, but
     # neither may turn a contig whose strand evidence decided it (the owner, 3 Oct: a bottromycin-like BGC's core was drawn backwards
     # against the bottromycin reference because a split-gene piece on the next contig re-flipped it)
-    pair_of = {}
-    for k, (p1, p2, _, _) in split_info.items():
-        a, b = prots[p1]["contig"], prots[p2]["contig"]
-        if not {a, b} <= {s["contig"] for s in seg}:
-            continue  # a piece whose contig is not drawn (a pair map keeps only its two fragments)
-        ia = next(i for i, s in enumerate(seg) if s["contig"] == a); ib = next(i for i, s in enumerate(seg) if s["contig"] == b)
-        if abs(ia - ib) != 1:
-            continue
-        pair_of[(min(ia, ib), max(ia, ib))] = k
-        for i, pid, want_right in ((min(ia, ib), p1 if ia < ib else p2, True), (max(ia, ib), p2 if ia < ib else p1, False)):
-            s = seg[i]; mid = (prots[pid]["start"] + prots[pid]["end"]) / 2
-            if ((s["hi"] - mid < mid - s["lo"]) != s["flip"]) != want_right and not s["by_strand"]:
-                s["flip"] = not s["flip"]
+    seg, pair_of, unaligned_splits = split_gap_layout(
+        seg, split_info, prots, ref, face_split_gene=face_split_gene, pair_map=bool(partner))
     link = bool(partner) and len(seg) > 1 and seg[1]["contig"] == partner["contig"]
     if link and (0, 1) not in pair_of:  # the two contig ends face each other across the link
         for s, base, want in ((seg[0], core, "right"), (seg[1], partner, "left")):
@@ -1267,10 +1370,21 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
         cmap = LinearSegmentedColormap.from_list("id", list(IDENTITY_RAMP)); norm = Normalize(*IDENTITY_RANGE)
         rg_y1 = Y_V - H / 2 - 0.06; rg_y0 = rg_y1 - GECCO_BOX_H          # reference GECCO strip, when drawn
         rib_top = (rg_y0 - 0.12) if ref_gecco else (Y_V - H / 2)
+        # ruling 813 (option B): when one isolate protein carries two or more reference genes, its best-identity
+        # match is the solid band and each further match is a dashed band (lighter fill, dashed outline). Counts unchanged.
+        best_of = {}
+        for k, pid, ident in drawn:
+            if pid not in best_of or ident > best_of[pid][1]: best_of[pid] = (k, ident)
+        extra_drawn = 0
         for k, pid, ident in drawn:
             a, b, _ = xpos[pid]; g = ref[k]
-            ax.add_patch(Polygon([(g["s"], rib_top), (g["e"], rib_top), (b + off, Y_A + H / 2), (a + off, Y_A + H / 2)],
-                                 closed=True, fc=cmap(norm(ident)), ec="none", alpha=0.85, zorder=1))
+            pts = [(g["s"], rib_top), (g["e"], rib_top), (b + off, Y_A + H / 2), (a + off, Y_A + H / 2)]
+            if best_of[pid][0] == k:
+                ax.add_patch(Polygon(pts, closed=True, fc=cmap(norm(ident)), ec="none", alpha=0.85, zorder=1))
+            else:
+                extra_drawn += 1
+                ax.add_patch(Polygon(pts, closed=True, fc=cmap(norm(ident)), ec="none", alpha=0.30, zorder=1))
+                ax.add_patch(Polygon(pts, closed=True, fill=False, ec="#33415C", lw=0.7, ls=(0, (3, 2)), zorder=1.5))
         ax.plot([0, ref_len], [Y_V, Y_V], color=LINE, lw=0.8, zorder=2)
         # labels at 60 degrees are parallel lines: keep their anchors far enough apart that neighbours cannot touch
         line_px = fs(7.5) * fig.dpi / 72 * 1.3
@@ -1359,7 +1473,7 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
         if tag_prefix:
             head += f"; labels omit {tag_prefix}"
         if W is not None:   # at a column width the whole title wraps, measured against the reference row's width
-            head = re.sub(r"(\d) kb\)", "\\1\u00a0kb)", head)   # a size and its unit never split across lines
+            head = re.sub(r"(\d) kb\b", "\\1\u00a0kb", head)   # a size and its unit never split across lines ("24.3 kb shown" too)
             span = ax.transData.transform([(0, 0), (xmax, 0)])
             head = wrap_to_width(ax, rend, head, span[1][0] - span[0][0], fontsize=9, weight="bold")
         ax.text(0, top, head, fontsize=9, weight="bold", va="bottom")
@@ -1409,10 +1523,11 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
         line_px = fs(7) * fig.dpi / 72 * 1.3
         min_dx = abs(inv.transform((line_px / 0.866, 0))[0] - inv.transform((0, 0))[0])
         lows, done, last, entries = [], set(), None, []
+        gap_label_keys = set(pair_of.values())
         for k, pid, ident in sorted(drawn, key=lambda m: xpos[m[1]][0]):
             a, b, _ = xpos[pid]
             mid = lambda p: (xpos[p][0] + xpos[p][1]) / 2
-            if k in split_info and all(p in xpos for p in split_info[k][:2]) \
+            if k in gap_label_keys and all(p in xpos for p in split_info[k][:2]) \
                     and abs(mid(split_info[k][0]) - mid(split_info[k][1])) <= SPLIT_LABEL_KB:  # pieces side by side: one label
                 if k in done:
                     continue
@@ -1421,8 +1536,7 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
                 lx = (mid(p1) + mid(p2)) / 2
                 lab = (f"{label_of(ref[k])}-like split {i1:.0f}|{i2:.0f}%" if W is not None else f"{label_of(ref[k])}-like, split {i1:.0f}% | {i2:.0f}%")
             elif k in split_info and all(p in xpos for p in split_info[k][:2]):
-                # pieces drawn far apart (6 Oct: a spectinomycin-like map put one label between pieces 20 kb apart, and the
-                # spreading pass pushed the next gene's label along with it): each piece is labelled under itself
+                # Without a nearby facing gap, label each piece where it is drawn.
                 n = split_info[k][:2].index(pid) + 1
                 lx, lab = (a + b) / 2, (f"{label_of(ref[k])}-like split {n}/2, {split_info[k][1 + n]:.0f}%" if W is not None else f"{label_of(ref[k])}-like, split piece {n} of 2, {split_info[k][1 + n]:.0f}%")
             else:
@@ -1625,6 +1739,8 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
             note += (". " + "; ".join(f"{n} strain gene{'s' if n != 1 else ''} each match{'' if n != 1 else 'es'} {k} reference "
                                       f"genes" for k, n in sorted(per.items()))
                      + " (" + ", ".join(prots[p]["tag"] for p in multi) + ")")
+        if extra_drawn:   # ruling 813 legend sentence, on every map that draws a dashed band
+            note += ". Dashed links show additional reference genes matched by the same isolate protein"
         if level >= 2:   # shrink step 2 shortened the segment captions; the receipt and gap_rescue.tsv keep full names
             note += ". Contig names under the rows are shortened to fit; gap_rescue.tsv gives them in full"
         if anc:
@@ -1665,7 +1781,7 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
         ax.set_ylim(y0, y1)
         fig.set_size_inches(fig_w, MAP_HEIGHT_IN * (y1 - y0) / 7.3)  # grow the page, never squeeze the text
         if not key:   # a panel without its own key: the figure prints one shared colour bar and class legend
-            res = {"footnote": footnote, "note_pos": note_pos, "named_here": named_here, "omitted": omitted,
+            res = {"dashed_links": extra_drawn, "footnote": footnote, "note_pos": note_pos, "named_here": named_here, "omitted": omitted,
                    "rows_y": (Y_V, Y_A), "cax": None, "gecco_drawn": gecco_drawn, "ref_gecco_drawn": ref_gecco_drawn, "scale_bar_moved_up": moved_up}
             return fig, ax, rend, res
         if W is None:
@@ -1681,16 +1797,16 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
         if named_here:
             from matplotlib.patches import Patch
             present, unclear = key_classes(named_here)
-            handles = [Patch(fc=CLASS_FILL[c], ec="#333333", lw=0.6, label=c) for c in present]
+            handles = [Patch(fc=CLASS_FILL[c], ec="#333333", lw=0.6, label=class_label(c)) for c in present]
             if unclear:
-                handles.append(Patch(fc="white", ec="#333333", lw=0.6, ls="--", label="class unclear"))
+                handles.append(Patch(fc="white", ec="#333333", lw=0.6, ls="--", label=CLASS_UNCLEAR_LABEL))
             if handles and W is None:
                 ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.55, 0.0), fontsize=fs(6.5), frameon=False,
                           ncol=min(5, len(handles)), title="Genes not in the reference, by protein-search name",
                           title_fontsize=fs(7), handlelength=1.6)
             elif handles:
                 y0 = place_class_legend(fig, ax, rend, cax, handles, xmin, xmax, ybar, y0, y1, fig_w, per_in, fs)
-        res = {"footnote": footnote, "note_pos": note_pos, "named_here": named_here, "omitted": omitted,
+        res = {"dashed_links": extra_drawn, "footnote": footnote, "note_pos": note_pos, "named_here": named_here, "omitted": omitted,
                "rows_y": (Y_V, Y_A), "cax": cax, "gecco_drawn": gecco_drawn, "ref_gecco_drawn": ref_gecco_drawn, "scale_bar_moved_up": moved_up}
         return fig, ax, rend, res
 
@@ -1777,7 +1893,8 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
     out = {"contigs_drawn": list(dict.fromkeys(s["contig"] for s in seg)), "not_drawn": not_drawn, "link_drawn": link,
            "segments": [{"contig": s["contig"], "lo": s["lo"], "hi": s["hi"], "part": s.get("part", 1),
                          "parts": s.get("parts", 1), "flip": s["flip"], "caption": s.get("caption", "")} for s in seg],
-           "split_gaps": sorted(pair_of), "footnote": res["footnote"], "shared_notes": res["note_pos"],
+           "split_gaps": sorted(pair_of), "split_layout_override": face_split_gene,
+           "split_genes_without_own_gap_marker": unaligned_splits, "footnote": res["footnote"], "dashed_links": res["dashed_links"], "shared_notes": res["note_pos"],
            "flipped": {s["contig"]: s["flip"] for s in seg},
            "anchor": short(ref[anc[0]]) if anc else "", "anchor_contig": prots[anc[1]]["contig"] if anc else "",
            "blastp_named": sorted(prots[p]["tag"] for p in named_here),

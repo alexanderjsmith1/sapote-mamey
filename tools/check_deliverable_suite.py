@@ -31,6 +31,10 @@ def parse_rows(text):
 
 def check(text, mode, artifact_root=None):
     findings = []
+    root_real = os.path.realpath(artifact_root) if artifact_root is not None else None
+    root_admitted = root_real is not None and os.path.isdir(root_real)
+    if root_real is not None and not root_admitted:
+        findings.append(f"artifact root is not a directory: {artifact_root}")
     rows = parse_rows(text)
     suite = [r for r in rows if r["n"] <= SUITE_ROWS]
     seen = {r["n"] for r in suite}
@@ -45,27 +49,23 @@ def check(text, mode, artifact_root=None):
             findings.append(f"item {i}: listed {counts[i]} times (each item must appear once)")
     for r in suite:
         st = r["status"].upper()
-        art = r["artifact"].strip("_ ").strip()
+        art = r["artifact"]
         if st == PLACEHOLDER.upper() or st == "" or PLACEHOLDER.upper() in r["status"].upper():
             findings.append(f"item {r['n']} ({r['name']}): status not filled in (still placeholder)")
-        elif st == "COMPLETE" and not art:
-            findings.append(f"item {r['n']} ({r['name']}): COMPLETE but no artifact path given")
-        elif st == "COMPLETE" and artifact_root is not None:
-            # a filled path cell was accepted without looking for the file
-            # A COMPLETE artifact must be a regular file inside the artifact root. A directory, or a
-            # path that resolves outside the root, does not count as the artifact.
-            root_real = os.path.realpath(artifact_root)
-
-            def _admitted(token):
-                path = os.path.realpath(os.path.join(artifact_root, token.strip("`")))
-                inside = os.path.commonpath([path, root_real]) == root_real
-                return inside and os.path.isfile(path)
-
-            missing = [t for t in re.split(r"\s*[;,]\s*", art) if t and not _admitted(t)]
-            if missing:
-                findings.append(f"item {r['n']} ({r['name']}): COMPLETE but artifact not a regular file inside "
-                                f"{artifact_root}: {', '.join(missing)}")
-        elif st in ("SKIPPED", "N/A", "NA") and not art:
+        elif st == "COMPLETE":
+            paths = [token.strip().strip("`").strip() for token in re.split(r"\s*[;,]\s*", art)]
+            if any(not path or path == "____" for path in paths):
+                findings.append(f"item {r['n']} ({r['name']}): COMPLETE requires a path for every artifact")
+            elif root_admitted:
+                missing = []
+                for token in paths:
+                    path = os.path.realpath(os.path.join(root_real, token))
+                    if os.path.commonpath([path, root_real]) != root_real or not os.path.isfile(path):
+                        missing.append(token)
+                if missing:
+                    findings.append(f"item {r['n']} ({r['name']}): COMPLETE but artifact not a regular file inside "
+                                    f"{artifact_root}: {', '.join(missing)}")
+        elif st in ("SKIPPED", "N/A", "NA") and not art.strip("_ "):
             findings.append(f"item {r['n']} ({r['name']}): {st} but no reason given")
         elif st not in ("COMPLETE", "SKIPPED", "N/A", "NA"):
             findings.append(f"item {r['n']} ({r['name']}): invalid status '{r['status']}'")
@@ -127,7 +127,10 @@ def main():
         for f in findings:
             emit(f"  ✗ {f}")
         if ok:
-            emit("  ✓ all 13 contract items accounted for; Section H gate satisfied")
+            summary = ["  ✓ all 13 contract items accounted for"]
+            if a.mode == "gold":
+                summary.append("  ✓ gold completion fields passed the text check")
+            emit(*summary, sep="\n")
             if a.artifact_root is None:
                 sys.stdout.write("  – artifact paths were not checked on disk (pass --artifact-root to check them)\n")  # direct write keeps the strict-health print_calls ratchet flat
     sys.exit(0 if ok else 1)

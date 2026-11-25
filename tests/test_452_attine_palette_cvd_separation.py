@@ -19,8 +19,8 @@ PAL = json.loads((HERE / "mamey" / "data" / "genus_palette.json").read_text())
 ATTINE = ["Streptomyces", "Pseudonocardia", "Pseudonocardiaceae", "Brachybacterium", "Phytohabitans", "Tsukamurella",
           "Taibaiella", "Mycobacterium", "Microlunatus", "Microbacterium", "Kribbella", "Gordonia", "Dietzia",
           "Citrobacter", "Arboricoccus", "Amycolatopsis", "Advenella", "Actinophytocola"]
-MOVED = {"Arboricoccus": "#9922DD", "Citrobacter": "#006655", "Gordonia": "#881111", "Pseudonocardiaceae": "#33AA88"}
-HOUSE_KEPT = {"Streptomyces": "#1B7837", "Pseudonocardia": "#14325C", "Tsukamurella": "#A0522D", "Kribbella": "#54A24B",
+MOVED = {"Arboricoccus": "#7700DD", "Citrobacter": "#006655", "Gordonia": "#881111", "Pseudonocardiaceae": "#33AA88"}
+HOUSE_KEPT = {"Streptomyces": "#1B7837", "Pseudonocardia": "#14325C", "Tsukamurella": "#A0522D", "Kribbella": "#EE22CC",
               "Amycolatopsis": "#A6761D", "Actinophytocola": "#B5446E"}
 
 

@@ -7,6 +7,7 @@ not choose strains, admit evidence or interpret results. Those steps happen befo
 It is not a `mamey_run.py` command and does not run after a package is sealed.
 
 ## Before you start
+- Python 3 for embedded renderer metadata.
 - R with the packages `ggplot2` and `patchwork`. To install the figure packages, run
   `Rscript bundle_support/install_r_figure_packages.R`. The tool itself installs nothing and makes
   no network calls.
@@ -41,7 +42,8 @@ supported input file, the tool stops with an error.
   crops the display. Organisms appear as facets. With `--score-0-100`, each dataset produces one
   `_scored` view instead, and `concentration_scored_data.csv` holds the raw and scored values.
 - `R_SESSION.txt` records the R and package versions. It is written last, so it can be missing
-  after a failure.
+  after a failure. Each PNG and PDF records the renderer name in its metadata.
+  A stamp failure stops the run before the session record is written.
 - An existing figure name stops the run unless you add `--overwrite`.
 
 The tool writes files one after another. A failure can leave earlier files behind. Use a fresh
@@ -105,12 +107,18 @@ python tools/package_screening_figure.py --figure-dir new_figures --figure-stem 
   JSON. It does not check what it says. An empty `{}` is not a source record.
 - For a scored figure, add `--score-0-100`.
 - Success writes the packet folder and a ZIP. They hold the figure, data, caption, receipt,
-  `render.R`, `reproduce.R`, the shared theme, instructions, the session record and checksums.
+  `render.R`, `reproduce.R`, the shared theme, stamp helpers, instructions, the session record and checksums.
   An existing destination is refused.
 
 To check the packet, extract the ZIP and run `Rscript <extracted packet>/reproduce.R`. It writes
-`reproduced/` beside the packet and does not read your original paths. Packaging does not run the
-reproduction. A packet that has not been reproduced is not yet shown to be portable.
+`reproduced/` inside the extracted packet and uses its copied inputs.
+
+Add `--verify-reproduction` to run this same command before publishing the packet. The check
+requires R, the figure packages and Python 3. It compares the selected PNG and generated caption byte
+for byte and compares the PDF with only the R run dates normalized. Differences in data,
+scoring, caption edits or runtime can cause a failure. A successful check records the compared
+files in `REPRODUCTION_CHECK.json` and includes it in the manifest. This checks reproduction
+with the local runtime. The author still supplies and verifies the source receipt.
 
 ## Where this fits
 Use the bioassay figure factory for governed material, target, time point and dose summaries. Use

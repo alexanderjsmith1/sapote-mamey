@@ -214,3 +214,31 @@ def test_historical_occupied_attempt_refuses_before_engines_and_preserves_prior_
     assert state.engine_calls==[]
     assert prior.read_text()=='historical ANI bytes\n'
     assert list(state.work.iterdir())==[prior]
+
+
+@pytest.mark.parametrize("existing_receipt", [False, True])
+def test_success_requires_current_status_receipt(runner, monkeypatch, tmp_path, capsys, existing_receipt):
+    state = main_fixture(runner, monkeypatch, tmp_path)
+    receipt = state.work / "run_status.json"
+
+    link = runner.os.link
+
+    def fail_publish(source, target):
+        assert target == receipt
+        assert json.loads(Path(source).read_text())["status"] == "DONE"
+        if existing_receipt:
+            target.write_text("existing receipt")
+            return link(source, target)
+        raise OSError("simulated status publication failure")
+
+    monkeypatch.setattr(runner.os, "link", fail_publish)
+    assert runner.main(state.argv) == 3
+    if existing_receipt:
+        assert receipt.read_text() == "existing receipt"
+    else:
+        assert not receipt.exists()
+    assert state.tree.is_file()
+    assert not tuple(state.work.glob(".run_status_*"))
+    captured = capsys.readouterr()
+    assert "RUN_STATUS_PUBLISH_FAILED" in captured.err
+    assert "DONE." not in captured.out

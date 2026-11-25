@@ -35,8 +35,11 @@ csv.field_size_limit(min(__import__("sys").maxsize, 2**31 - 1))  # v9.7.409 H12:
 import glob
 import json
 import os
-import sys
+import shutil
+import tempfile
 from collections import Counter, defaultdict
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any
 from .xlsx_determinism import save_workbook_safely as _save_wb_safely
 
@@ -94,7 +97,7 @@ def _genus_of(tax: Any) -> str:
 def find_packages(runs_dir: str) -> list[str]:
     """Return sorted package dirs (each holding a `*_1_intake.json`) under runs_dir.
 
-    A package dir is identified by containing exactly one intake json. Handles both
+    Discovery uses intake JSON filenames. Handles both
     `<runs>/<strain>/package/` (audit_runs) and flat layouts.
     """
     patterns = [
@@ -118,7 +121,9 @@ def _package_prefix(pkg_dir: str) -> str:
     hits = glob.glob(os.path.join(pkg_dir, "*_1_intake.json"))
     if not hits:
         return ""
-    return os.path.basename(hits[0]).replace("_1_intake.json", "")
+    if len(hits) != 1:
+        raise ValueError("multiple intake JSON files in one package")
+    return os.path.basename(hits[0]).removesuffix("_1_intake.json")
 
 
 def _engine_version(pkg_dir: str) -> str:
@@ -127,16 +132,30 @@ def _engine_version(pkg_dir: str) -> str:
         try:
             with open(mpath, encoding="utf-8") as fh:
                 m = json.load(fh)
-            return str(m.get("workflow_version") or m.get("engine_version") or "").strip()
-        except (OSError, ValueError, json.JSONDecodeError):
+            if isinstance(m, dict):
+                return str(m.get("workflow_version") or m.get("engine_version") or "").strip()
+        except (OSError, ValueError):
             return ""
     return ""
+
+
+def _saved_intake_count(raw: Any) -> Decimal | None:
+    text = "" if raw is None else str(raw).strip()
+    if not text:
+        return None
+    try:
+        count = Decimal(text)
+    except InvalidOperation:
+        raise ValueError("intake bgc_count must be a nonnegative whole number") from None
+    if not count.is_finite() or count < 0 or count != count.to_integral_value():
+        raise ValueError("intake bgc_count must be a nonnegative whole number")
+    return count
 
 
 def read_package(pkg_dir: str) -> dict | None:
     """Read one sealed package into {strain_summary, bgc_rows, class_counts}.
 
-    Returns None if the package has no intake json.
+    Returns None if the package has no intake JSON. Incomplete inputs raise ValueError.
     """
     prefix = _package_prefix(pkg_dir)
     if not prefix:
@@ -145,12 +164,16 @@ def read_package(pkg_dir: str) -> dict | None:
     inv_path = os.path.join(pkg_dir, f"{prefix}_2_inventory.csv")
     try:
         with open(intake_path, encoding="utf-8") as fh:
-            intake = json.load(fh)
-    except (OSError, ValueError, json.JSONDecodeError):
-        return None
+            intake = json.load(fh, parse_float=Decimal)
+    except (OSError, ValueError, InvalidOperation) as exc:
+        raise ValueError(f"cannot read {os.path.basename(intake_path)} ({type(exc).__name__})") from exc
+    if not isinstance(intake, dict) or not isinstance(intake.get("assembly") or {}, dict):
+        raise ValueError("invalid intake JSON structure")
 
     strain = str(intake.get("strain_id") or intake.get("display_name") or prefix).strip()
-    asm = intake.get("assembly") or {}
+    asm = {key: float(value) if isinstance(value, Decimal) else value
+           for key, value in (intake.get("assembly") or {}).items()}
+    expected_count = _saved_intake_count(intake.get("bgc_count"))
     engine = _engine_version(pkg_dir)
 
     strain_summary = {
@@ -164,40 +187,48 @@ def read_package(pkg_dir: str) -> dict | None:
         "contigs": asm.get("contigs"),
         "n50": asm.get("n50"),
         "gc_pct": asm.get("gc_pct"),
-        "bgc_count": intake.get("bgc_count"),
+        "bgc_count": None,
     }
 
     bgc_rows: list[dict] = []
     class_counts: Counter = Counter()
-    if os.path.isfile(inv_path):
-        try:
-            with open(inv_path, newline="", encoding="utf-8") as fh:
-                for r in csv.DictReader(fh):
-                    products = (r.get("Products") or "").strip()
-                    classes = [c.strip() for c in products.split(";") if c.strip()]
-                    for c in classes:
-                        class_counts[c] += 1
-                    bgc_rows.append(
-                        {
-                            "strain": strain,
-                            "BGC_ID": (r.get("BGC_ID") or "").strip(),
-                            "contig": (r.get("Contig") or "").strip(),
-                            "region": (r.get("Region") or r.get("antiSMASH_Region") or "").strip(),
-                            "boundary": (r.get("Boundary") or "").strip(),
-                            "length_kb": _num(r.get("Length_kb")),
-                            "products": products,
-                            "n_classes": len(classes),
-                            "arch": (r.get("Arch") or "").strip(),
-                            "kcb_top": (r.get("KCB_top") or "").strip(),
-                            "kcb_score": _num(r.get("KCB_score")),
-                            "safe_claim": (r.get("safe_claim") or "").strip(),
-                        }
-                    )
-        except (OSError, csv.Error) as exc:
-            sys.stderr.write(
-                f"cohort_assemble: cannot read inventory {inv_path}; omitting its BGC rows "
-                f"({type(exc).__name__}: {exc})\n"
-            )
+    try:
+        with open(inv_path, newline="", encoding="utf-8") as fh:
+            reader = csv.DictReader(fh, strict=True)
+            fields = set(reader.fieldnames or ())
+            if not {"BGC_ID", "Contig", "Products"} <= fields or not fields & {"Region", "antiSMASH_Region"}:
+                raise ValueError("inventory is missing expected columns")
+            for r in reader:
+                if None in r or None in r.values():
+                    raise ValueError(f"incomplete inventory row at line {reader.line_num}")
+                products = (r.get("Products") or "").strip()
+                classes = dict.fromkeys(c.strip() for c in products.split(";") if c.strip())
+                for c in classes:
+                    class_counts[c] += 1
+                bgc_rows.append(
+                    {
+                        "strain": strain,
+                        "BGC_ID": (r.get("BGC_ID") or "").strip(),
+                        "contig": (r.get("Contig") or "").strip(),
+                        "region": ((r.get("antiSMASH_Region") or "").strip()
+                                   or (r.get("Region") or "").strip()),
+                        "boundary": (r.get("Boundary") or "").strip(),
+                        "length_kb": _num(r.get("Length_kb")),
+                        "products": products,
+                        "n_classes": len(classes),
+                        "arch": (r.get("Arch") or "").strip(),
+                        "kcb_top": (r.get("KCB_top") or "").strip(),
+                        "kcb_score": _num(r.get("KCB_score")),
+                        "safe_claim": (r.get("safe_claim") or "").strip(),
+                    }
+                )
+    except (OSError, UnicodeError, csv.Error) as exc:
+        raise ValueError(f"cannot read {os.path.basename(inv_path)} ({type(exc).__name__})") from exc
+
+    if expected_count is not None:
+        if expected_count != len(bgc_rows):
+            raise ValueError(f"intake reports {expected_count} BGCs but inventory has {len(bgc_rows)} rows")
+        strain_summary["bgc_count"] = len(bgc_rows)
 
     return {
         "strain_summary": strain_summary,
@@ -217,7 +248,7 @@ def assemble_cohort(runs_dir: str) -> dict:
             "AS-XXX": {"NRPS": 3, ...}, ...
         },
         "classes": [ sorted unique class names ],
-        "meta": {n_strains, n_bgcs, engine_versions, mixed_engine},
+        "meta": {n_strains, n_bgcs, engine_versions, mixed_engine, input_holds},
       }
     """
     pkg_dirs = find_packages(runs_dir)
@@ -227,11 +258,22 @@ def assemble_cohort(runs_dir: str) -> dict:
     all_classes: set[str] = set()
     engine_versions: set[str] = set()
 
+    input_holds = [] if pkg_dirs else [f"{runs_dir}: no package intake JSON files found"]
+    strain_dirs = {}
     for pkg_dir in pkg_dirs:
-        pkg = read_package(pkg_dir)
-        if pkg is None:
+        try:
+            pkg = read_package(pkg_dir)
+            if pkg is None:
+                raise ValueError("intake JSON no longer present")
+        except ValueError as exc:
+            input_holds.append(f"{pkg_dir}: {exc}")
             continue
         ss = pkg["strain_summary"]
+        strain = ss["strain"]
+        if strain in strain_dirs:
+            input_holds.append(f"strain {strain!r} occurs in both {strain_dirs[strain]} and {pkg_dir}")
+        else:
+            strain_dirs[strain] = pkg_dir
         strain_summary.append(ss)
         if ss["engine_version"]:
             engine_versions.add(ss["engine_version"])
@@ -263,6 +305,7 @@ def assemble_cohort(runs_dir: str) -> dict:
             "n_bgcs": len(bgc_inventory),
             "engine_versions": sorted(engine_versions),
             "mixed_engine": len(engine_versions) > 1,
+            "input_holds": input_holds,
         },
     }
 
@@ -282,6 +325,12 @@ def _class_matrix_rows(cohort: dict) -> tuple[list[str], list[dict]]:
     return header, rows
 
 
+def _require_exportable_cohort(cohort: dict) -> None:
+    holds = cohort.get("meta", {}).get("input_holds", [])
+    if holds:
+        raise ValueError("COHORT_INPUT_HOLD: " + "; ".join(holds))
+
+
 def write_cohort_csv(cohort: dict, out_path: str) -> dict:
     """Write the primary COHORT_MASTER.csv (bgc_inventory) + two sibling CSVs.
 
@@ -290,41 +339,76 @@ def write_cohort_csv(cohort: dict, out_path: str) -> dict:
       - <base>_class_by_strain.csv
     Returns {main, strain_summary, class_by_strain} of written paths.
     """
+    _require_exportable_cohort(cohort)
     out_path = os.path.abspath(out_path)
-    out_dir = os.path.dirname(out_path) or "."
+    out_dir = os.path.dirname(out_path)
     os.makedirs(out_dir, exist_ok=True)
     base, _ext = os.path.splitext(out_path)
+    paths = {
+        "main": out_path,
+        "strain_summary": f"{base}_strain_summary.csv",
+        "class_by_strain": f"{base}_class_by_strain.csv",
+    }
+    class_header, class_rows = _class_matrix_rows(cohort)
+    tables = (
+        ("main", BGC_INVENTORY_COLUMNS, cohort["bgc_inventory"]),
+        ("strain_summary", STRAIN_SUMMARY_COLUMNS, cohort["strain_summary"]),
+        ("class_by_strain", class_header, class_rows),
+    )
+    stage = Path(tempfile.mkdtemp(prefix=".cohort-csv-", dir=out_dir))
+    previous = {}
+    attempted = []
+    keep_stage = False
+    try:
+        for name, columns, rows in tables:
+            with (stage / name).open("w", newline="", encoding="utf-8") as fh:
+                writer = _SafeDictWriter(fh, fieldnames=columns, extrasaction="ignore")
+                writer.writeheader()
+                for row in rows:
+                    writer.writerow(row)
 
-    # AUDIT_374: atomic writes (tmp-sibling + os.replace) for all three CSVs — this is the
-    # ADD-01 / Figure Factory substrate; a process killed mid-write previously left a truncated
-    # COHORT_MASTER.csv (or a sibling) on disk with no error surfaced, matching the atomic-write
-    # gap already fixed this session elsewhere (packaging.py::_atomic_write_text,
-    # workbook.py's _save_wb_safely(wb, tmp)+os.replace pattern).
-    def _atomic_write_csv(path, fieldnames, rows):
-        tmp = str(path) + ".tmp"
-        try:
-            with open(tmp, "w", newline="", encoding="utf-8") as fh:
-                w = _SafeDictWriter(fh, fieldnames=fieldnames, extrasaction="ignore")
-                w.writeheader()
-                for r in rows:
-                    w.writerow(r)
-        except BaseException:
-            if os.path.exists(tmp):
-                os.remove(tmp)
-            raise
-        os.replace(tmp, path)
+        # Keep references to the old files until every replacement succeeds.
+        for name, destination in paths.items():
+            backup = stage / f"{name}.previous"
+            if os.path.islink(destination):
+                backup.symlink_to(os.readlink(destination))
+            else:
+                try:
+                    os.link(destination, backup)
+                except FileNotFoundError:
+                    continue
+            previous[name] = backup
 
-    # main = bgc_inventory (the widest, per-BGC substrate)
-    _atomic_write_csv(out_path, BGC_INVENTORY_COLUMNS, cohort["bgc_inventory"])
-
-    ss_path = f"{base}_strain_summary.csv"
-    _atomic_write_csv(ss_path, STRAIN_SUMMARY_COLUMNS, cohort["strain_summary"])
-
-    cm_path = f"{base}_class_by_strain.csv"
-    header, rows = _class_matrix_rows(cohort)
-    _atomic_write_csv(cm_path, header, rows)
-
-    return {"main": out_path, "strain_summary": ss_path, "class_by_strain": cm_path}
+        for name, destination in paths.items():
+            staged_file = stage / name
+            identity = staged_file.stat()
+            attempted.append((name, identity))
+            os.replace(staged_file, destination)
+    except (OSError, KeyboardInterrupt) as error:
+        keep_stage = True
+        rollback_failed = False
+        for name, identity in reversed(attempted):
+            destination = paths[name]
+            try:
+                if (stage / name).exists():
+                    continue  # The replacement never moved the staged file.
+                if not os.path.samestat(identity, os.lstat(destination)):
+                    raise OSError("the destination changed after publication")
+                if name in previous:
+                    os.replace(previous[name], destination)
+                else:
+                    os.unlink(destination)
+            except (OSError, KeyboardInterrupt) as rollback_error:
+                rollback_failed = True
+                error.add_note(f"Could not restore {destination}: {rollback_error}")
+        keep_stage = rollback_failed
+        if keep_stage:
+            error.add_note(f"Cohort CSV recovery files retained in {stage}")
+        raise
+    finally:
+        if not keep_stage:
+            shutil.rmtree(stage)
+    return paths
 
 
 def write_cohort_xlsx(cohort: dict, out_path: str) -> str:
@@ -336,6 +420,7 @@ def write_cohort_xlsx(cohort: dict, out_path: str) -> str:
     except ImportError as exc:  # pragma: no cover - environment dependent
         raise ImportError("write_cohort_xlsx requires openpyxl") from exc
 
+    _require_exportable_cohort(cohort)
     out_path = os.path.abspath(out_path)
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     wb = Workbook()
@@ -366,12 +451,14 @@ def write_cohort_xlsx(cohort: dict, out_path: str) -> str:
 
 
 def run(runs_dir: str, out_path: str = "COHORT_MASTER.csv", xlsx: bool = False) -> dict:
-    """Convenience entry: assemble + write CSVs (+ optional xlsx). Returns meta."""
+    """Assemble and write cohort outputs when there are no input holds. Returns metadata."""
     cohort = assemble_cohort(runs_dir)
+    meta = dict(cohort["meta"])
+    if meta["input_holds"]:
+        return {**meta, "paths": {}}
     paths = write_cohort_csv(cohort, out_path)
     if xlsx:
         base, _ = os.path.splitext(os.path.abspath(out_path))
         paths["xlsx"] = write_cohort_xlsx(cohort, base + ".xlsx")
-    meta = dict(cohort["meta"])
     meta["paths"] = paths
     return meta

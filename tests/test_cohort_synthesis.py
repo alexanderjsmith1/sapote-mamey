@@ -90,10 +90,16 @@ def test_synthesis_basis_flips_headline(host_ov):
     assert "164" in syn  # alternate still shown
 
 
-@needs_master
-def test_bad_basis_raises(host_ov):
-    with pytest.raises(ValueError):
-        write_synthesis(MASTER, novelty_basis="whatever", meta_overrides=host_ov)
+def test_bad_basis_raises(tmp_path, monkeypatch):
+    """An invalid option refuses before any workbook access."""
+    from mamey import cohort_synthesis
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("invalid novelty basis reached workbook loading")
+
+    monkeypatch.setattr(cohort_synthesis, "load_master", forbidden)
+    with pytest.raises(ValueError, match="novelty_basis must be"):
+        write_synthesis(tmp_path / "unread-master.xlsx", novelty_basis="whatever")
 
 
 def test_stale_master_refuses(tmp_path):

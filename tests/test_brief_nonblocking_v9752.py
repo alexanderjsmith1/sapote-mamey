@@ -7,6 +7,14 @@ import os
 import time
 import mamey.cli as cli
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _preserve_brief_mode_environment(monkeypatch):
+    key = "MAMEY_BRIEF_FORCE_INPROCESS"
+    monkeypatch.setenv(key, os.environ.get(key, ""))
+
 
 def _force_inprocess(monkeypatch_or_none=None):
     """Helper: set env var so _render_brief_nonblocking uses in-process path (testable with mocks)."""

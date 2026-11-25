@@ -10,6 +10,14 @@ import pytest
 ROOT=Path(os.environ.get('ROUND_TRIP_REVIEW_BASE',Path(__file__).resolve().parents[1]))
 spec=importlib.util.spec_from_file_location('round_trip_binding_review',ROOT/'tools/round_trip_checkpoint.py')
 tool=importlib.util.module_from_spec(spec);spec.loader.exec_module(tool)
+@pytest.fixture(autouse=True)
+def _above_disk_floor(monkeypatch):
+    """These tests check receipt binding, not the disk floor. The tool refuses to write a receipt when free disk is
+    under its floor, so on a full disk every test here would stop at DISK_FLOOR_HOLD. Hold free space above the floor."""
+    real=tool.resources
+    def roomy(path):
+        r=dict(real(path));r['below_disk_floor']=False;return r
+    monkeypatch.setattr(tool,'resources',roomy)
 def table(path,rows):
     with path.open('w',newline='') as f:
         writer=csv.DictWriter(f,fieldnames=list(rows[0]),delimiter='\t');writer.writeheader();writer.writerows(rows)

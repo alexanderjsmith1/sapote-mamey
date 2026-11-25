@@ -62,3 +62,92 @@ def test_a_refused_band_writes_nothing(tmp_path):
     caption.write_text(CAPTION + "\nJudgment deferred.\n", encoding="utf-8")
     assert caption_band.main([str(plot), str(caption), "--outdir", str(tmp_path / "out")]) == 2
     assert not (tmp_path / "out" / "FIG_2_with_caption.png").exists()
+
+
+def test_caption_band_checks_wrapped_phrase_and_accepts_a_wrapped_noun():
+    with pytest.raises(caption_band.CaptionBandRefusal, match="CAPTION_BAND_REFUSED"):
+        caption_band.band_lines("One result.\n\nJudgment\n**deferred**.")
+    assert caption_band.band_lines("Class-level\ncomposition across isolates.")
+
+
+def test_standalone_caption_guard_checks_all_paths(tmp_path):
+    import subprocess
+
+    valid = tmp_path / "valid.md"
+    valid.write_text("Class-level composition across isolates.\n", encoding="utf-8")
+    refused = tmp_path / "refused.md"
+    refused.write_text("Judgment\n**deferred**.\n", encoding="utf-8")
+    unreadable = tmp_path / "unreadable.md"
+    unreadable.write_bytes(b"\xff")
+    script = ROOT / "tools" / "caption_guard.py"
+    command = [sys.executable, str(script)]
+    passed = subprocess.run([*command, str(valid)], capture_output=True, text=True)
+    assert passed.returncode == 0 and "checked 1 caption" in passed.stdout
+    held = subprocess.run([*command, str(valid), str(refused), str(unreadable)],
+                          capture_output=True, text=True)
+    assert held.returncode == 2
+    assert "CAPTION_GOVERNANCE_PROSE" in held.stderr and str(refused) in held.stderr
+    assert "CAPTION_UNREADABLE" in held.stderr and str(unreadable) in held.stderr
+
+
+@pytest.mark.parametrize("shared_caption_path", [False, True])
+def test_band_and_sidecar_use_same_checked_caption_bytes(tmp_path, monkeypatch, shared_caption_path):
+    image = pytest.importorskip("PIL.Image")
+    from mamey import figure_stamp
+
+    plot = tmp_path / "case_plot_only.png"
+    image.new("RGB", (900, 350), "#adc6cd").save(plot)
+    out = tmp_path / "out"
+    out.mkdir()
+    sidecar = out / "case_CAPTION.md"
+    caption = sidecar if shared_caption_path else tmp_path / "caption.md"
+    checked = b"# Example\r\n\r\nTwo observations.\r\n"
+    later = b"# A later edit\n\nJudgment deferred.\n"
+    caption.write_bytes(checked)
+    png = out / "case_with_caption.png"
+    if shared_caption_path:
+        png.write_bytes(b"prior output sentinel")
+
+    def save_fixture(canvas, destination, *args, **kwargs):
+        Path(destination).write_bytes(b"synthetic output")
+        caption.write_bytes(later)
+
+    monkeypatch.setattr(image.Image, "save", save_fixture)
+    monkeypatch.setattr(figure_stamp, "stamp_file", lambda *args: None)
+    if shared_caption_path:
+        with pytest.raises(caption_band.CaptionBandRefusal, match="CAPTION_CHANGED_DURING_RENDER"):
+            caption_band.add_band(plot, caption, out)
+        assert png.read_bytes() == b"prior output sentinel"
+        assert not (out / "case_with_caption.pdf").exists()
+    else:
+        assert caption_band.add_band(plot, caption, out) == png
+        assert sidecar.read_bytes() == checked
+    assert caption.read_bytes() == later
+
+
+def test_failed_caption_pdf_publication_preserves_previous_outputs(tmp_path, monkeypatch):
+    image = pytest.importorskip("PIL.Image")
+    plot = tmp_path / "case_plot_only.png"
+    image.new("RGB", (900, 350), "#adc6cd").save(plot)
+    out = tmp_path / "out"
+    out.mkdir()
+    png, pdf, sidecar = (
+        out / "case_with_caption.png", out / "case_with_caption.pdf", out / "case_CAPTION.md",
+    )
+    for path in (png, pdf, sidecar):
+        path.write_bytes(path.name.encode())
+    caption = tmp_path / "caption.md"
+    caption.write_bytes(b"# A new caption\n")
+    replace = Path.replace
+
+    def fail_pdf_publication(source, destination):
+        if source.name == pdf.name and destination == pdf:
+            raise OSError("synthetic PDF publish failure")
+        return replace(source, destination)
+
+    monkeypatch.setattr(Path, "replace", fail_pdf_publication)
+    with pytest.raises(OSError, match="synthetic PDF publish failure"):
+        caption_band.add_band(plot, caption, out)
+    assert {path: path.read_bytes() for path in out.iterdir()} == {
+        path: path.name.encode() for path in (png, pdf, sidecar)
+    }

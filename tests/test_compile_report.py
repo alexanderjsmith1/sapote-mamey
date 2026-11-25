@@ -328,3 +328,140 @@ def test_embedded_pdf_qa_rejects_low_effective_raster_dpi(monkeypatch, tmp_path)
             tmp_path / "not-created.pdf",
             {"vector_preserved": 0, "artwork_receipts": [{"artwork_type": "RASTER_PNG"}]},
         )
+
+
+
+def test_compiled_report_uses_current_gather_index_and_verified_bytes(tmp_path):
+    import csv
+    import hashlib
+
+    package = _mk_pkg(tmp_path)
+    gathered = package / "figures"
+    gathered.mkdir()
+    lead = package / "figures_rendered"
+    lead.mkdir()
+    legacy = package / "gold_figures"
+    legacy.mkdir()
+    (lead / "prior.svg").write_bytes(b"<svg/>")
+    (legacy / "legacy.svg").write_bytes(b"<svg/>")
+    (gathered / "unlisted.svg").write_bytes(b"<svg/>")
+    original = b"<svg/>"
+    states = {
+        "current.svg": ("CURRENT_GATHER", original),
+        "changed.svg": ("CURRENT_GATHER", b"<svg><text>different</text></svg>"),
+        "missing.svg": ("CURRENT_GATHER", None),
+        "prior.svg": ("UNTRACKED_OR_STALE", original),
+    }
+    with (gathered / "FIGURE_INDEX.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["figure", "state", "bytes", "sha256"])
+        for name, (state, data) in states.items():
+            writer.writerow([name, state, len(original), hashlib.sha256(original).hexdigest()])
+            if data is not None:
+                (gathered / name).write_bytes(data)
+
+    report = cr.build_report(package, generate_figures=False)
+    assert "(figures/current.svg)" in report
+    assert "(gold_figures/legacy.svg)" in report
+    for name in ["figures/prior.svg", "figures/unlisted.svg", "figures/changed.svg",
+                 "figures/missing.svg", "figures_rendered/prior.svg"]:
+        assert f"]({name})" not in report
+    assert "2 indexed figure files failed verification" in report
+    assert "1 indexed figure file was marked stale" in report
+
+
+def test_compiled_report_keeps_legacy_figures_until_index_is_present(tmp_path):
+    package = _mk_pkg(tmp_path)
+    gathered = package / "figures"
+    gathered.mkdir()
+    (gathered / "legacy.svg").write_bytes(b"<svg/>")
+    report = cr.build_report(package, generate_figures=False)
+    assert "(figures/legacy.svg)" in report
+
+    (gathered / "FIGURE_INDEX.csv").write_text("figure\nlegacy.svg\n", encoding="utf-8")
+    report = cr.build_report(package, generate_figures=False)
+    assert "(figures/legacy.svg)" not in report
+    assert "Figure index could not be verified" in report
+
+
+
+def test_compiled_report_checks_index_before_adding_paired_svg_link(tmp_path, monkeypatch):
+    from mamey import figure_save
+    import hashlib
+
+    package = _mk_pkg(tmp_path)
+    gathered = package / "figures"
+    gathered.mkdir()
+    png = gathered / "current.png"
+    png.write_bytes(b"software selection fixture")
+    (gathered / "unlisted.svg").write_bytes(b"<svg/>")
+    (gathered / "FIGURE_INDEX.csv").write_text(
+        "figure,state,bytes,sha256\n"
+        f"{png.name},CURRENT_GATHER,{png.stat().st_size},{hashlib.sha256(png.read_bytes()).hexdigest()}\n",
+        encoding="utf-8",
+    )
+    (package / "figure_receipts.jsonl").touch()
+    monkeypatch.setattr(figure_save, "audit_figure_outputs", lambda _root: {"figures": [{
+        "state": "RECEIPT_BOUND_PAIR", "png": "figures/current.png", "svg": "figures/unlisted.svg",
+    }]})
+    report = cr.build_report(package, generate_figures=False)
+    assert "(figures/current.png)" in report
+    assert "figures/unlisted.svg" not in report
+
+
+def test_compiled_report_refuses_index_rows_with_extra_fields(tmp_path):
+    import hashlib
+
+    package = _mk_pkg(tmp_path)
+    gathered = package / "figures"
+    gathered.mkdir()
+    data = b"<svg/>"
+    (gathered / "current.svg").write_bytes(data)
+    (gathered / "FIGURE_INDEX.csv").write_text(
+        "figure,state,bytes,sha256\n"
+        f"current.svg,CURRENT_GATHER,{len(data)},{hashlib.sha256(data).hexdigest()},unexpected\n",
+        encoding="utf-8",
+    )
+    report = cr.build_report(package, generate_figures=False)
+    assert "Figure index could not be verified" in report
+    assert "(figures/current.svg)" not in report
+
+
+def test_pdf_input_anchors_approved_raster_to_package(tmp_path):
+    directory = tmp_path / "unpacked charts"
+    directory.mkdir()
+    png = directory / "chart.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", 2160, 1400))
+    result, _ = cr._prepare_publication_artwork("![chart](<unpacked charts/chart.png>)\n", tmp_path)
+    assert f"![chart](<{png}>)" in result
+
+
+def test_embedded_pdf_qa_requires_one_probe_for_each_vector(monkeypatch, tmp_path):
+    monkeypatch.setattr("shutil.which", lambda name: name)
+
+    def inspected(command, **kwargs):
+        if command[0] == "pdffonts":
+            return SimpleNamespace(stdout="header\nrule\nFixtureFont Type1 Unicode yes no yes 1 0\n")
+        return SimpleNamespace(stdout="First chart label\n")
+
+    monkeypatch.setattr(subprocess, "run", inspected)
+    quality = {"vector_preserved": 2, "artwork_receipts": [
+        {"artwork_type": "VECTOR_SVG", "live_text_probes": [label]}
+        for label in ("First chart label", "Second chart label")
+    ]}
+    with pytest.raises(ValueError, match="FIGURE_EMBED_LIVE_TEXT_NOT_VERIFIED"):
+        cr._verify_compiled_pdf_artwork(tmp_path / "render.pdf", quality)
+
+
+def test_embedded_pdf_qa_cannot_count_masks_as_required_rasters(monkeypatch, tmp_path):
+    monkeypatch.setattr("shutil.which", lambda name: name)
+    listing = ("header\nrule\n"
+               "1 0 image 2160 1400 rgb 3 8 image no 1 0 313 313 10K 1%\n"
+               "1 1 smask 2160 1400 gray 1 8 image no 1 0 313 313 10K 1%\n")
+    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: SimpleNamespace(stdout=listing))
+    quality = {"artwork_receipts": [
+        {"artwork_type": "RASTER_PNG", "pixel_width": 2160, "pixel_height": 1400},
+        {"artwork_type": "RASTER_PNG", "pixel_width": 2160, "pixel_height": 1300},
+    ]}
+    with pytest.raises(ValueError, match="FIGURE_EMBED_RASTER_NOT_VERIFIED"):
+        cr._verify_compiled_pdf_artwork(tmp_path / "render.pdf", quality)

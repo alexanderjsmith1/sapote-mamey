@@ -97,7 +97,7 @@ def resolve_hmm_database(bundle_root: Path | None = None) -> dict:
                     "reason": f"MAMEY_DATA_ROOT={data_root} (hmm/ subdir)"}
     # 4.-6. In-tree tiers (predictable, self-contained-bundle-first).
     p = here / "Wheelhouse" / "hmm" / "scanner_pfam_150.hmm"
-    if p.exists():
+    if p.is_file():
         return {"path": str(p.resolve()), "n_models_hint": 148, "tier": "wheelhouse-148",
                 "reason": "using bundle-local 148-family HMM database"}
     # v9.7.187: the addon was renamed gemini_stack* -> sapote_addons*. Discover the HMM data by
@@ -108,7 +108,7 @@ def resolve_hmm_database(bundle_root: Path | None = None) -> dict:
         for sub in ("sapote_addons/hmm", "sm_addons/sapote_addons/hmm",
                     "gemini_stack/hmm", "sm_addons/gemini_stack/hmm"):
             p = root / sub / "scanner_pfam_150.hmm"
-            if p.exists():
+            if p.is_file():
                 return {"path": str(p.resolve()), "n_models_hint": 148, "tier": "addon-148",
                         "reason": "using addon-148 HMM database"}
     for root in _roots:
@@ -116,13 +116,13 @@ def resolve_hmm_database(bundle_root: Path | None = None) -> dict:
             for cand in list(root.glob("*addons*/hmm/scanner_pfam_150.hmm")) + \
                         list(root.glob("*stack*/hmm/scanner_pfam_150.hmm")) + \
                         list(root.glob("*/hmm/scanner_pfam_150.hmm")):
-                if cand.exists():
+                if cand.is_file():
                     return {"path": str(cand.resolve()), "n_models_hint": 148, "tier": "addon-148",
                             "reason": "using addon-148 HMM database"}
         except Exception:
             continue
     p = here / "Wheelhouse" / "hmm" / "scanner_pfam.hmm"
-    if p.exists():
+    if p.is_file():
         return {"path": str(p.resolve()), "n_models_hint": 35, "tier": "wheelhouse-35",
                 "reason": "using wheelhouse-35 core HMM database"}
     return {"path": None, "n_models_hint": 0, "tier": "none",

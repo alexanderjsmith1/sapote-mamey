@@ -517,6 +517,14 @@ def _build(
         rank_keys = {(row["strain"], row["strain_queue_rank"]) for row in roster}
         if len(rank_keys) != len(roster):
             raise ValueError("Duplicate strain/rank keys in report roster")
+        alias_keys = set()
+        for row in roster:
+            strain, alias = row["strain"], row["source_scoped_bgc_alias"]
+            if not alias or not alias.strip() or (strain, alias) in alias_keys:
+                raise ValueError(f"Blank or duplicate source-scoped BGC alias for {strain}: {alias!r}")
+            if alias != alias.strip():
+                raise ValueError(f"Whitespace around source-scoped BGC alias for {strain}: {alias!r}")
+            alias_keys.add((strain, alias))
     else:
         allocations = {row["strain"]: row["allocation"] for row in inventory_specs}
         profiles = {row["strain"]: row["profile"] for row in inventory_specs}
@@ -584,9 +592,9 @@ def _build(
     modeb = (
         {row["strain"]: row for row in _read(modeb_path)} if modeb_path else {}
     )
-    identity = sqlite3.connect(f"file:{identity_path.resolve()}?mode=ro", uri=True)
+    identity = sqlite3.connect(f"{identity_path.resolve().as_uri()}?mode=ro", uri=True)
     identity.row_factory = sqlite3.Row
-    blastp = sqlite3.connect(f"file:{blastp_path.resolve()}?mode=ro", uri=True)
+    blastp = sqlite3.connect(f"{blastp_path.resolve().as_uri()}?mode=ro", uri=True)
     blastp.row_factory = sqlite3.Row
     if identity.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
         raise ValueError("Identity database integrity failed")

@@ -44,3 +44,36 @@ def test_w9_unreadable_manifest_is_not_pass(tmp_path):
 def test_w9_cleared_manifest_still_passes(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps({"gold_completeness": "COMPLETE"}))
     assert wf.s9_receipt(str(tmp_path), None, {})[0] == wf.PASS
+
+
+def test_w8_ignores_other_strains_and_working_directory(tmp_path, monkeypatch):
+    pkg, deliv = tmp_path / "package", tmp_path / "deliverables"
+    pkg.mkdir()
+    deliv.mkdir()
+    (pkg / "manifest.json").write_text(json.dumps({"strain": "EXAMPLE"}))
+    _suite_manifest(deliv / "DELIVERABLE_MANIFEST_OTHER.md", rows_filled=True)
+    _suite_manifest(tmp_path / "DELIVERABLE_MANIFEST_EXAMPLE.md", rows_filled=True)
+    monkeypatch.chdir(tmp_path)
+    assert wf.s8_suite(str(pkg), str(deliv), {})[0] == wf.PENDING
+    _suite_manifest(pkg / "DELIVERABLE_MANIFEST_EXAMPLE.md", rows_filled=True)
+    assert wf.s8_suite(str(pkg), str(deliv), {})[0] == wf.PASS
+
+
+def test_w9_reads_package_gate_and_leaves_standalone_receipt_separate(tmp_path):
+    (tmp_path / "manifest.json").write_text(json.dumps({"strain": "EXAMPLE"}))
+    (tmp_path / "sapote_judgment_receipt.json").write_text(
+        json.dumps({"gold_completeness": "COMPLETE"})
+    )
+    assert wf.s9_receipt(str(tmp_path), None, {})[0] == wf.PENDING
+    gate = tmp_path / "gate_validation.json"
+    gate.write_text(json.dumps({"gold_completeness": "JUDGMENT_PENDING"}))
+    assert wf.s9_receipt(str(tmp_path), None, {})[0] == wf.PENDING
+    gate.write_text(json.dumps({"gold_completeness": "PASS"}))
+    assert wf.s9_receipt(str(tmp_path), None, {})[0] == wf.PASS
+
+
+def test_w9_invalid_gate_cannot_fall_back_to_legacy_pass(tmp_path):
+    (tmp_path / "manifest.json").write_text(json.dumps({"gold_completeness": "COMPLETE"}))
+    (tmp_path / "gate_validation.json").write_text("[]")
+    status, receipt = wf.s9_receipt(str(tmp_path), None, {})
+    assert status == wf.PENDING and "gate_validation.json" in receipt

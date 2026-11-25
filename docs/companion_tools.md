@@ -12,8 +12,10 @@ Run this in the terminal environment you intend to use:
 python mamey_run.py doctor --companions
 ```
 
+The summary counts local probes separately from unprobed web and manual entries.
 The table reports executable/version probes, expected-version comparisons and
-REVIEW_REQUIRED flags. A detected tool still needs the selected workflow's
+REVIEW_REQUIRED flags. AntiSMASH supplies the upstream result archive used by core extraction.
+A detected tool still needs the selected workflow's
 inputs and databases. Record its binary path and environment so later runs use
 the same installation.
 

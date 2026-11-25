@@ -98,7 +98,7 @@ def _sensitivity_args(sensitivity: str | None) -> list[str]:
 
 
 def _run_diamond_blastp_raw(db_path: str, query_fasta: str, out_path: str, threads: int,
-                            sensitivity: str | None = None) -> list[str]:
+                            sensitivity: str | None = None, max_target_seqs: int | None = None) -> list[str]:
     """Call DIAMOND blastp with an explicit -outfmt 6 column spec via the raw argv entry
     point. The high-level diamond4py .blastp() does not forward --outfmt, so we drive
     libdiamond.main() directly to get the identity/coverage columns."""
@@ -112,6 +112,7 @@ def _run_diamond_blastp_raw(db_path: str, query_fasta: str, out_path: str, threa
         "--threads", str(threads),
         "--quiet",
         *_sensitivity_args(sensitivity),
+        *([] if max_target_seqs is None else ["--max-target-seqs", str(max_target_seqs)]),
     ]
     result = main(*args)
     if result not in (None, 0):
@@ -196,7 +197,8 @@ def build_db(reference_fasta: str, db_path: str, threads: int = 1) -> dict[str, 
 
 
 def align_fasta(query_fasta: str, reference_fasta: str, threads: int = 1,
-                min_pident: float = 0.0, min_qcov: float = 0.0, sensitivity: str | None = None) -> dict[str, Any]:
+                min_pident: float = 0.0, min_qcov: float = 0.0, sensitivity: str | None = None,
+                max_target_seqs: int | None = None) -> dict[str, Any]:
     """Align query proteins against a reference protein FASTA and return parsed hits.
 
     Builds a temporary DIAMOND db from reference_fasta, runs blastp, parses -outfmt 6.
@@ -225,9 +227,11 @@ def align_fasta(query_fasta: str, reference_fasta: str, threads: int = 1,
     except Exception:
         _have_binding = False
     if not _have_binding:
-        return _align_fasta_cli(query_fasta, reference_fasta, threads, min_pident, min_qcov, sensitivity)
+        return _align_fasta_cli(query_fasta, reference_fasta, threads, min_pident, min_qcov, sensitivity, max_target_seqs)
 
     provenance = _forward_provenance("diamond4py", query_fasta, reference_fasta, threads, min_pident, min_qcov, sensitivity)
+    if max_target_seqs is not None:
+        provenance["backend_defaults"]["max_target_seqs"] = f"EXPLICIT {max_target_seqs} (0 = no limit)"
     tmp = tempfile.mkdtemp(prefix="mamey_diamond_")
     try:
         db_path = os.path.join(tmp, "ref.dmnd")
@@ -235,7 +239,7 @@ def align_fasta(query_fasta: str, reference_fasta: str, threads: int = 1,
         if not built["ok"]:
             return {"ok": False, "hits": [], "n_hits": 0, "reason": built["reason"]}
         out_path = os.path.join(tmp, "hits.tsv")
-        provenance["alignment_argv"] = _run_diamond_blastp_raw(built["db_path"], query_fasta, out_path, threads, sensitivity)
+        provenance["alignment_argv"] = _run_diamond_blastp_raw(built["db_path"], query_fasta, out_path, threads, sensitivity, max_target_seqs)
         hits = _parse_outfmt6(out_path, min_pident=min_pident, min_qcov=min_qcov)
         return {"ok": True, "hits": hits, "n_hits": len(hits), "reason": "ok", "provenance": provenance}
     except Exception as exc:
@@ -245,7 +249,7 @@ def align_fasta(query_fasta: str, reference_fasta: str, threads: int = 1,
 
 
 def _align_fasta_cli(query_fasta: str, reference_fasta: str, threads: int,
-                     min_pident: float, min_qcov: float, sensitivity: str | None = None) -> dict[str, Any]:
+                     min_pident: float, min_qcov: float, sensitivity: str | None = None, max_target_seqs: int | None = None) -> dict[str, Any]:
     """v9.7.409 (AUDIT_cli_code_bugs #1): align via the `diamond` CLI (makedb + blastp -outfmt 6)
     when the diamond4py binding is not compiled but a DIAMOND executable is on PATH. Reuses the
     same _OUTFMT6_COLS spec and _parse_outfmt6 parser as the binding path, so hit dicts are
@@ -254,6 +258,8 @@ def _align_fasta_cli(query_fasta: str, reference_fasta: str, threads: int,
     if not exe:
         return {"ok": False, "hits": [], "n_hits": 0, "reason": "no diamond CLI on PATH"}
     provenance = _forward_provenance("diamond_cli", query_fasta, reference_fasta, threads, min_pident, min_qcov, sensitivity, exe)
+    if max_target_seqs is not None:
+        provenance["backend_defaults"]["max_target_seqs"] = f"EXPLICIT {max_target_seqs} (0 = no limit)"
     tmp = tempfile.mkdtemp(prefix="mamey_diamondcli_")
     try:
         db_path = os.path.join(tmp, "ref.dmnd")
@@ -263,7 +269,7 @@ def _align_fasta_cli(query_fasta: str, reference_fasta: str, threads: int,
                        check=True, capture_output=True)
         command = [exe, "blastp", "--db", db_path, "--query", query_fasta, "--out", out_path,
                    "--outfmt", "6", *_OUTFMT6_COLS, "--threads", str(threads), "--quiet",
-                   *_sensitivity_args(sensitivity)]
+                   *_sensitivity_args(sensitivity), *([] if max_target_seqs is None else ["--max-target-seqs", str(max_target_seqs)])]
         provenance["alignment_argv"] = command
         subprocess.run(command, check=True, capture_output=True)
         hits = _parse_outfmt6(out_path, min_pident=min_pident, min_qcov=min_qcov)

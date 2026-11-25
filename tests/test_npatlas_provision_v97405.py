@@ -419,3 +419,25 @@ def test_no_print_calls(relpath):
     src = (ROOT / relpath).read_text(encoding="utf-8")
     tree = ast.parse(src, filename=relpath)
     assert _find_print_calls(tree) == [], f"print() call(s) found in {relpath}"
+
+
+@pytest.mark.parametrize("operation", ["inspect", "provision"])
+def test_changed_source_refuses_report_and_preserves_subset(tmp_path, monkeypatch, operation):
+    from mamey import npatlas_provision as np
+    source = tmp_path / "source.json"
+    source.write_text('[{"name":"synthetic"}]')
+    subset = tmp_path / "subset.json"
+    subset.write_text("existing subset")
+    original = np.iter_records
+
+    def changing_records(path, **kwargs):
+        yield from original(path, **kwargs)
+        source.write_text('[{"name":"changed synthetic fixture"}]')
+
+    monkeypatch.setattr(np, "iter_records", changing_records)
+    with pytest.raises(NpatlasProvisionError, match="source changed"):
+        if operation == "inspect":
+            np.inspect_source(str(source))
+        else:
+            np.provision(str(source), str(subset), [])
+    assert subset.read_text() == "existing subset"

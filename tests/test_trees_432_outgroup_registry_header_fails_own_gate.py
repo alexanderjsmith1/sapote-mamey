@@ -167,11 +167,34 @@ def test_every_official_registry_row_yields_an_admissible_header(tmp_path, monke
     assert "outgroup" in _header(fa)
 
 
+def _is_rejected_row(row):
+    """The status column records the owner's rejection (e.g. REJECTED_BY_ALEX_2026-09-28); such a row is never selected."""
+    cols = row.split("\t")
+    return len(cols) > 6 and cols[6].strip().upper().startswith("REJECTED")
+
+
 @pytest.mark.skipif(not OFFICIAL.is_file(), reason="live OFFICIAL_DATA registry absent; fixture cases still run")
 def test_live_official_registry_rows_yield_admissible_headers(tmp_path, monkeypatch):
-    rows = _registry_rows(OFFICIAL)
-    assert rows, "live registry is present but contains no cases"
-    for index, row in enumerate(rows):
+    all_rows = [ln for ln in OFFICIAL.read_text(encoding="utf-8").splitlines()
+                if ln.strip() and not ln.startswith("#") and not ln.startswith("tree_scope")]
+    assert all_rows, "live registry is present but contains no cases"
+    seen, admissible, rejected_only = set(), [], []
+    for row in all_rows:                                  # first non-rejected row per (scope, taxon), as find_row selects
+        key = tuple(row.split("\t")[:2])
+        if not _is_rejected_row(row) and key not in seen:
+            seen.add(key); admissible.append(row)
+    for row in all_rows:                                  # cases whose every row the owner rejected
+        key = tuple(row.split("\t")[:2])
+        if key not in seen and _is_rejected_row(row):
+            seen.add(key); rejected_only.append(row)
+    for index, row in enumerate(admissible):
         case = tmp_path / str(index)
         case.mkdir()
         test_every_official_registry_row_yields_an_admissible_header(case, monkeypatch, row)
+    for index, row in enumerate(rejected_only):           # a rejected-only case refuses by name, never yields a header
+        scope, taxon = row.split("\t")[:2]
+        case = tmp_path / f"rejected_{index}"
+        case.mkdir()
+        og = _load(case, monkeypatch, rows=[row], db={})
+        with pytest.raises(Exception, match="OUTGROUP_REGISTRY_REJECTED"):
+            og.get_16s(taxon, scope=scope, quiet=True)

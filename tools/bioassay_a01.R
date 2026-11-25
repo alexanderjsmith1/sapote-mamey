@@ -31,15 +31,19 @@ tord <- c("C. albicans","C. auris","C. albicans or C. auris (not recorded)","Can
 d$target <- factor(d$target,levels=c(intersect(tord,unique(d$target)),setdiff(sort(unique(d$target)),tord)))
 b <- d %>% count(target,row,activity_class,.drop=FALSE)
 n <- d %>% count(target,row)
+# BIOASSAY_A01_BAR_COUNTS=off (owner, 12 Nov 2026: no numbers on the plots): the count or strong/tested text at each bar's
+# end is not drawn; the counts stay in plot_data.tsv. Default unchanged.
+BAR_COUNTS <- !identical(Sys.getenv("BIOASSAY_A01_BAR_COUNTS"), "off")
 nt <- d %>% filter(!share | row!=ALL) %>% distinct(target,strain) %>% count(target)
-strips <- as_labeller(setNames(gsub("\n","<br>",sp_md(paste0(sub(" or ","\nor ",sub(" \\(not recorded\\)","\n(not recorded)",nt$target)),"\n(",nt$n," isolates)"))),nt$target))
+STRIP_N <- !identical(Sys.getenv("BIOASSAY_A01_STRIP_COUNTS"), "off")   # card 466 a01_strip_counts_off: owner rule, no numbers on the plot
+strips <- as_labeller(setNames(gsub("\n","<br>",sp_md(paste0(sub(" or ","\nor ",sub(" \\(not recorded\\)","\n(not recorded)",nt$target)),if (STRIP_N) paste0("\n(",nt$n," isolates)") else ""))),nt$target))
 mat <- switch(cfg$material,"Fraction"="fractions","HPLC fraction"="HPLC fractions","crude extracts")
 if (share) {
   st <- d %>% filter(activity_class==lev[1]) %>% count(target,row,name="strong")
   n <- n %>% left_join(st,by=c("target","row")) %>% mutate(strong=coalesce(strong,0L),lab=sprintf("%d / %d",strong,n))
   p <- ggplot(b,aes(x=n,y=row,fill=activity_class))+
     geom_col(position=position_fill(),width=.74,colour="white",linewidth=.15)+
-    geom_text(data=n,aes(x=1.03,y=row,label=lab),inherit.aes=FALSE,hjust=0,size=PT,family=PUB_FONT)+
+    geom_text(data=if (BAR_COUNTS) n else n[0, ],aes(x=1.03,y=row,label=lab),inherit.aes=FALSE,hjust=0,size=PT,family=PUB_FONT)+
     # two lines, no wider than the counts under it: one line ran under the next panel and off the page
     annotate("text",x=1.03,y=length(order)+.62,label="strong /\ntested",hjust=0,vjust=0,lineheight=.9,size=PT,family=PUB_FONT,colour=PUB_SUB)+
     facet_wrap(~target,nrow=1,labeller=strips)+
@@ -56,7 +60,7 @@ if (share) {
 } else {
 lin_axis <- max(n$n) <= 20   # linear when every row is small; see the axis below
 p <- ggplot(b,aes(x=n,y=row,fill=activity_class))+geom_col(width=.74,colour="white",linewidth=.15)+
-  geom_text(data=n,aes(x=n,y=row,label=n),inherit.aes=FALSE,hjust=-.25,size=PT,family=PUB_FONT)+
+  geom_text(data=if (BAR_COUNTS) n else n[0, ],aes(x=n,y=row,label=n),inherit.aes=FALSE,hjust=-.25,size=PT,family=PUB_FONT)+
   facet_wrap(~target,nrow=1,labeller=strips)+
   scale_fill_manual(values=setNames(c("#12355B","#4A7FB5","#9DBEDF","#E3E8EF"),lev),drop=FALSE)+
   scale_y_discrete(labels=genlab)+

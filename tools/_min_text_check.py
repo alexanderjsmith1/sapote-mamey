@@ -108,16 +108,33 @@ def _visit_drawn_text(page, visitor, runs=False):
     page.extract_text(visitor_text=visit, visitor_operand_before=before, visitor_operand_after=after)
 
 
+def _pdf_visible_width_pt(page):
+    media, crop = page.mediabox, page.cropbox
+    if page.rotation % 180 == 90:
+        lo = max(float(media.bottom), float(crop.bottom))
+        hi = min(float(media.top), float(crop.top))
+    else:
+        lo = max(float(media.left), float(crop.left))
+        hi = min(float(media.right), float(crop.right))
+    width = (hi - lo) * float(page.user_unit)
+    if not math.isfinite(width) or width <= 0:
+        raise ValueError("PDF page has no finite positive visible width")
+    return width
+
+
 def _page_text_sizes(page):
     """(drawn size in pt, text) per reported run of one page; a merged run takes its smallest text-show operator."""
     sizes = []
+    unit = float(page.user_unit)
+    if not math.isfinite(unit) or unit <= 0:
+        raise ValueError("PDF page has an invalid user unit")
 
     def visit(text, cm, tm, font_dict, font_size, batch):
         if text and text.strip():
             def size(cm, tm):
                 a, b, c, d = (cm[0] * tm[0] + cm[2] * tm[1], cm[1] * tm[0] + cm[3] * tm[1],
                               cm[0] * tm[2] + cm[2] * tm[3], cm[1] * tm[2] + cm[3] * tm[3])
-                return round(font_size * math.sqrt(abs(a * d - b * c)), 3)
+                return round(font_size * unit * math.sqrt(abs(a * d - b * c)), 3)
             sizes.append((min(size(c, t) for c, t in batch), text.strip()[:40]))
     _visit_drawn_text(page, visit, runs=True)
     return sizes
@@ -131,12 +148,15 @@ def text_sizes(pdf):
 
 
 def check(pdf, min_pt, width_in):
-    reader = PdfReader(pdf); box = reader.pages[0].mediabox
-    page_w = float(box.width) / 72
-    sizes = text_sizes(pdf)
+    pages = PdfReader(pdf).pages
+    widths = [_pdf_visible_width_pt(page) / 72 for page in pages]
+    page_w = widths[0] if widths else 0
+    sizes = [size for page in pages for size in _page_text_sizes(page)]
     smallest = min(sizes) if sizes else (None, "")
-    ok = bool(sizes) and smallest[0] >= min_pt - 0.05 and abs(page_w - width_in) < 0.02
-    return dict(pdf=str(pdf), page_width_in=round(page_w, 3), declared_width_in=width_in, min_text_pt=min_pt,
+    ok = bool(sizes) and smallest[0] >= min_pt - 0.05 and all(abs(width - width_in) < 0.02 for width in widths)
+    return dict(pdf=str(pdf), page_width_in=round(page_w, 3),
+                page_widths_in=[round(width, 3) for width in widths],
+                declared_width_in=width_in, min_text_pt=min_pt,
                 text_runs=len(sizes), smallest_pt=smallest[0], smallest_text=smallest[1], status="PASS" if ok else "FAIL")
 
 
@@ -145,7 +165,7 @@ def pdf_printed_sizes(data, print_width_in):
     Returns (printed pt, drawn pt, text, page width in) or None when the PDF has no text runs."""
     best = None
     for page in PdfReader(io.BytesIO(data)).pages:
-        page_w = float(page.mediabox.width)
+        page_w = _pdf_visible_width_pt(page)
         for drawn, text in _page_text_sizes(page):
             printed = drawn * print_width_in * 72.0 / page_w
             if best is None or printed < best[0]:
@@ -167,8 +187,12 @@ def _svg_length(value, inherited=None):
         return None
     v, unit = float(m.group(1)), m.group(2)
     if unit in ("em", "%"):
-        return None if inherited is None else v * inherited / (100.0 if unit == "%" else 1.0)
-    return v * _SVG_PX[unit]
+        if inherited is None:
+            return None
+        px = v * inherited / (100.0 if unit == "%" else 1.0)
+    else:
+        px = v * _SVG_PX[unit]
+    return px if math.isfinite(px) else None
 
 
 def _svg_style(el):
@@ -190,7 +214,7 @@ def _svg_font_size(el, inherited):
     if raw is None:
         return inherited, True
     size = _svg_length(raw, inherited)
-    return (size, size is not None)
+    return (size, size is not None and size > 0)
 
 
 def _svg_det(transform):
@@ -205,22 +229,26 @@ def _svg_det(transform):
             v = [float(x) for x in re.split(r"[\s,]+", m.group(2).strip()) if x]
         except ValueError:
             return None
+        if not all(math.isfinite(x) for x in v):
+            return None
         kind = m.group(1)
         if kind == "matrix" and len(v) == 6:
             det *= v[0] * v[3] - v[1] * v[2]
         elif kind == "scale" and len(v) in (1, 2):
             det *= v[0] * (v[1] if len(v) == 2 else v[0])
-        elif kind in ("translate", "rotate", "skewX", "skewY") and v:
+        elif ((kind == "translate" and len(v) in (1, 2))
+              or (kind == "rotate" and len(v) in (1, 3))
+              or (kind in ("skewX", "skewY") and len(v) == 1)):
             pass
         else:
             return None
-    return det if not text[pos:].strip(" ,\t\n") else None
+    return det if math.isfinite(det) and not text[pos:].strip(" ,\t\n") else None
 
 
 def svg_printed_sizes(data, print_width_in):
     """Smallest drawn text of an SVG (bytes) printed at print_width_in, from font-size (attribute, style or font
     shorthand; px, pt, pc, in, cm, mm, em, %) and the transforms above it. The page width is the root width, the
-    viewBox mapped with the default 'meet' fit. Returns ((printed pt, drawn pt, text, page width in) or None, reason)."""
+    viewBox mapped using 'meet' or 'slice'. Returns ((printed pt, drawn pt, text, page width in) or None, reason)."""
     import xml.etree.ElementTree as ET
     try:
         root = ET.parse(io.BytesIO(data)).getroot()
@@ -229,15 +257,19 @@ def svg_printed_sizes(data, print_width_in):
     if root.tag.rsplit("}", 1)[-1] != "svg":
         return None, "not an SVG document"
     vb = [float(x) for x in re.split(r"[\s,]+", (root.get("viewBox") or "").strip()) if x] if root.get("viewBox") else None
-    if vb is not None and (len(vb) != 4 or vb[2] <= 0 or vb[3] <= 0):
+    if vb is not None and (len(vb) != 4 or not all(math.isfinite(x) for x in vb) or vb[2] <= 0 or vb[3] <= 0):
         return None, "unreadable viewBox"
     width, height = _svg_length(root.get("width")), _svg_length(root.get("height"))
-    if root.get("width") and width is None or (width is not None and width <= 0):
+    if (root.get("width") and width is None) or (width is not None and width <= 0):
         return None, f"page width {root.get('width')!r} is not an absolute length"
-    if (root.get("preserveAspectRatio") or "").strip().startswith("none") and vb:
+    if (root.get("height") and height is None) or (height is not None and height <= 0):
+        return None, f"page height {root.get('height')!r} is not an absolute length"
+    aspect = (root.get("preserveAspectRatio") or "").split()
+    if aspect[:1] == ["none"] and vb:
         return None, "preserveAspectRatio none: text is stretched unevenly"
     if vb and width:
-        k = width / vb[2] if not height else min(width / vb[2], height / vb[3])
+        fit = max if aspect[-1:] == ["slice"] else min
+        k = width / vb[2] if not height else fit(width / vb[2], height / vb[3])
         page_px = width
     elif vb:
         k, page_px = 1.0, vb[2]
@@ -258,6 +290,10 @@ def svg_printed_sizes(data, print_width_in):
         name = el.tag.rsplit("}", 1)[-1]
         if name == "svg" and el is not root:
             reason.append("nested svg viewport"); return
+        css_transform = _svg_style(el).get("transform", "none")
+        if css_transform != "none":
+            reason.append("CSS transform is not measurable")
+            return
         d = _svg_det(el.get("transform"))
         if d is None:
             reason.append(f"unreadable transform {el.get('transform')!r}"); return
@@ -306,6 +342,9 @@ def printed_min_text(data, kind, print_width_in):
     if best is None:
         out["reason"] = why
         return out
+    if not all(math.isfinite(best[i]) and best[i] > 0 for i in (0, 1, 3)):
+        out["reason"] = "nonpositive or nonfinite measured geometry"
+        return out
     out.update(smallest_pt=round(best[0], 2), drawn_pt=round(best[1], 2), smallest_text=best[2], page_width_in=round(best[3], 3))
     return out
 
@@ -328,7 +367,7 @@ def enforce(pdf, min_pt):
     pdf.with_name(pdf.stem + "_min_text_check.json").write_text(json.dumps(r, indent=1) + "\n")
     if r["status"] != "PASS":
         raise RuntimeError(f"MIN_TEXT_CHECK_FAILED: smallest text {r['smallest_pt']} pt ({r['smallest_text']!r}) at "
-                           f"{r['page_width_in']} in; floor {min_pt} pt at {width} in")
+                           f"page width(s) {r['page_widths_in']} in; floor {min_pt} pt at {width} in")
     return r
 
 

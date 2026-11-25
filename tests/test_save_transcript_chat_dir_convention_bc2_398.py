@@ -34,7 +34,9 @@ sys.path.insert(0, str(HOOKS_DIR))
 def _reload_hook(monkeypatch, root):
     monkeypatch.delenv("SAPOTE_CHAT_DIR", raising=False)
     monkeypatch.setenv("SAPOTE_ROOT", str(root))
-    sys.modules.pop("save_transcript", None)
+    # Record absence as well as an existing module before forcing a fresh import.
+    monkeypatch.setitem(sys.modules, "save_transcript", None)
+    monkeypatch.delitem(sys.modules, "save_transcript")
     import save_transcript as st
     return st
 
@@ -67,7 +69,9 @@ def test_explicit_env_var_still_wins(tmp_path, monkeypatch):
         d.mkdir(parents=True)
         (d / "STATE.md").write_text("# STATE\n")
     monkeypatch.setenv("SAPOTE_CHAT_DIR", "custom_chats")
-    sys.modules.pop("save_transcript", None)
+    # Record absence as well as an existing module before forcing a fresh import.
+    monkeypatch.setitem(sys.modules, "save_transcript", None)
+    monkeypatch.delitem(sys.modules, "save_transcript")
     import save_transcript as st
     assert st.chat_dir(tmp_path, "Sea Green") == tmp_path / "custom_chats"
 
@@ -164,7 +168,9 @@ def test_main_refuses_rather_than_writing_to_the_wrong_place_on_ambiguity(
     monkeypatch.setenv("CLAUDE_PROJECTS_DIR", str(projects))
     monkeypatch.setenv("SAPOTE_ROOT", str(tmp_path))
     monkeypatch.delenv("SAPOTE_CHAT_DIR", raising=False)
-    sys.modules.pop("save_transcript", None)
+    # Record absence as well as an existing module before forcing a fresh import.
+    monkeypatch.setitem(sys.modules, "save_transcript", None)
+    monkeypatch.delitem(sys.modules, "save_transcript")
     import save_transcript as st
     importlib.reload(st)
 

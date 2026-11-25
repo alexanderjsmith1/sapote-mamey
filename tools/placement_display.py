@@ -417,11 +417,19 @@ def refuse_project_strains_as_references(rows, host_table, builder):
     return len(project_accessions)
 
 
-def type_key(rows):
+TYPE_MARKS = ("bracket", "superscript", "unicode")
+
+
+def type_key(rows, mark="bracket"):
     """.452: the caption keys '(T), type strain' only when a drawn reference or outgroup label carries (T); a key for
-    a marker that is not on the figure would describe something that is not drawn."""
-    return "; (T), type strain" if any(" (T)" in (r.get("label") or "") for r in rows
-                                       if r.get("role") in ("reference", "outgroup")) else ""
+    a marker that is not on the figure would describe something that is not drawn.
+    .466 (--type-mark): the label data keep the '(T)' token in every mode, so which tips are marked is unchanged; with
+    'superscript' or 'unicode' the tip shows a superscript T, and the key names that mark."""
+    if mark not in TYPE_MARKS:
+        raise ValueError(f"TYPE_MARK_UNKNOWN: {mark}")
+    if not any(" (T)" in (r.get("label") or "") for r in rows if r.get("role") in ("reference", "outgroup")):
+        return ""
+    return "; (T), type strain" if mark == "bracket" else "; \u1d40, type strain"
 
 
 _CAPTION_ACCESSION = re.compile(r"\s*\((?:[A-Z]{1,2}_?\d+(?:\.\d+)?)\)")
@@ -796,6 +804,10 @@ def main(argv=None):
                         help="balanced publication display: retain each query's N nearest reference tips (1-12)")
     parser.add_argument("--keep-all-references", action="store_true",
                         help="diagnostic display only: retain the full placement backbone")
+    parser.add_argument("--type-mark", choices=TYPE_MARKS, default="bracket",
+                        help=".466: how a type strain's '(T)' is drawn on the tip: bracket (default, unchanged), superscript "
+                             "(a raised T at label size, plotmath) or unicode (the modifier letter T, U+1D40, inside the line). "
+                             "Which tips carry it is unchanged: '(T)' only from record.is_type.")
     parser.add_argument("--label-style",
                         choices=["withloc", "noloc", "compact", "publication", "publication-detailed", "publication-noloc", "internal", "short"],
                         default="withloc",
@@ -1040,7 +1052,7 @@ def main(argv=None):
             _og = (f"*{' '.join(_ogw[:2])}* {' '.join(_ogw[2:])}".strip() if len(_ogw) >= 2 and re.match(r"^[a-z]", _ogw[1])
                    and _ogw[1] != "sp." else f"*{_ogw[0]}* {' '.join(_ogw[1:])}".strip())
             caption = (f"16S rRNA gene placement (EPA-ng) of {_nq} {os.environ.get('GG_ISOLATE_SOURCE', '')} *{', '.join(sorted(set(genera.values()))) if genera else args.group}* "
-                       f"{'isolate' if _nq == 1 else 'isolates'} (bold) among {_nr} reference strains{type_key(rows)}. "
+                       f"{'isolate' if _nq == 1 else 'isolates'} (bold) among {_nr} reference strains{type_key(rows, args.type_mark)}. "
                        f"Root placed halfway along the designated outgroup separation ({_og}). Scale bar, substitutions per site.")
             if args.label_accession:
                 caption += " GenBank 16S accessions in parentheses."
@@ -1106,7 +1118,7 @@ def main(argv=None):
                    GG_FOCAL_BAND=('#FFF1C4' if args.isolate_emphasis == 'bold-band' else ''),
                    GG_FIT_LABELS='1', GG_PRINT_WIDTH=str(args.print_width), GG_PAGE_HEIGHT=str(args.page_height), GG_ACTIVITY_SPEC=json.dumps(activity_strips),
                    GG_CAPTION_MD=('1' if args.label_style == 'short' and not args.methods else ''),
-                   GG_ITALIC='1', GG_FIGID=args.fig_id or args.name, GG_METHODS=caption)
+                   GG_ITALIC='1', GG_TYPE_MARK=args.type_mark, GG_FIGID=args.fig_id or args.name, GG_METHODS=caption)
         if root_record.get("locked_outgroup_accession"):
             # .452: the gate exempted the ingroup half of the root edge to the LOCKED outgroup; the renderer draws
             # the root edge shortened with a break mark and prints its true length (measured on the gated tree).

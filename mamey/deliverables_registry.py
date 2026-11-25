@@ -169,8 +169,10 @@ def render_menu(registry: dict[str, Any] | None = None) -> str:
         "python mamey_run.py deliverables availability '#1' --input-zip ~/Downloads/EXAMPLE.zip",
         "```", "",
         "Availability checks local files and tools; each output still needs its own "
-        "input checks. For entry #1, READY means the supplied path is a regular file; "
-        "it does not validate the ZIP or confirm that setup is complete. See "
+        "input checks. For entry #1, READY means the ZIP has a recognized antiSMASH member "
+        "that passed a read check. The rest of the archive and the runtime still need checking. "
+        "For saved packages, finding manifest paths establishes presence. Review the seal and "
+        "package identity for the chosen workflow. See "
         "[installation](INSTALL.md) and [your first run](reader/01_FIRST_RUN.md) "
         "for setup, inspection and package validation. Use another entry's label "
         "to inspect its requirements.", "",
@@ -306,7 +308,7 @@ def availability_for(item: dict[str, Any], *, package: str | None = None,
                      runs_dir: str | None = None, input_zip: str | None = None,
                      locus: str | None = None) -> Availability:
     missing: list[str] = []
-    declared: list[str] = []
+    notes: list[str] = []
     for requirement in item["requirements"]:
         present = _requirement_available(
             requirement, package=package, runs_dir=runs_dir, input_zip=input_zip, locus=locus,
@@ -314,7 +316,9 @@ def availability_for(item: dict[str, Any], *, package: str | None = None,
         if present is False:
             missing.append(requirement)
         elif present is None:
-            declared.append(requirement)
+            notes.append(f"not inferred automatically: {requirement}")
+        elif requirement in {"sealed_package", "multiple_sealed_packages"}:
+            notes.append(f"{requirement}: manifest paths found. Verify seal and package identity.")
     delivery_class = item["delivery_class"]
     if missing:
         state = "INPUT_OR_LOCAL_DEPENDENCY_REQUIRED"
@@ -324,12 +328,11 @@ def availability_for(item: dict[str, Any], *, package: str | None = None,
         state = "EXTERNAL_CONTACT_AUTHORIZATION_REQUIRED"
     elif delivery_class == "HUMAN_REVIEW_PROTOCOL":
         state = "HUMAN_REVIEW_REQUIRED"
-    elif declared:
+    elif notes:
         state = "DECLARED_INPUT_REVIEW_REQUIRED"
     else:
         state = "READY"
-    notes = tuple(f"not inferred automatically: {name}" for name in declared)
-    return Availability(item["id"], state, tuple(missing), notes)
+    return Availability(item["id"], state, tuple(missing), tuple(notes))
 
 
 def _find_item(registry: dict[str, Any], token: str) -> dict[str, Any]:

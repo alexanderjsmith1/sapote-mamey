@@ -8,8 +8,8 @@ helpers are lifted out of `parsers.py`, `crosswalk.py` and `antismash_evidence.p
 module-level helpers they need. When these readers use source_context, it is copied and its
 standard-library capture reader dependencies are lifted from archive_snapshot.py; the engine-only
 parse/publication adapters are not shipped. Only the record type, the zip reader and the CLI are new.
-PROVENANCE.json records the bundle version and the SHA-256 of every source file used, so a build
-can always be traced to the bundle it came from.
+PROVENANCE.json records the build stamp, engine source hashes and the hashes of the package templates
+and license consumed in this stage.
 
 Usage:
   python build_rggmci_package.py --bundle <sapote-mamey root> --out <empty dir>
@@ -72,13 +72,12 @@ LIFT = {  # target module -> [(source module, [top-level names])]
 LOCAL_IMPORT_DROPS = {"_gene_context.py": ["from .source_scans import _bgc_overlap_or_near\n"]}
 
 
-def sha(p: pathlib.Path) -> str:
-    return hashlib.sha256(p.read_bytes()).hexdigest()
+def source_text(raw: bytes) -> str:
+    return raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
-def lift(src_path: pathlib.Path, names: list[str]) -> tuple[str, list[str], set[str]]:
+def lift(src_name: str, src: str, names: list[str]) -> tuple[str, list[str], set[str]]:
     """Return (code, import lines, lifted names) for `names` plus the module-level helpers they use."""
-    src = src_path.read_text()
     tree = ast.parse(src)
     top: dict[str, ast.AST] = {}
     for n in tree.body:
@@ -95,7 +94,7 @@ def lift(src_path: pathlib.Path, names: list[str]) -> tuple[str, list[str], set[
         name = todo.pop()
         if name in need or name not in top:
             if name not in top:
-                raise SystemExit(f"LIFT_FAILED: {name} is not a top-level name in {src_path.name}")
+                raise SystemExit(f"LIFT_FAILED: {name} is not a top-level name in {src_name}")
             continue
         need.add(name)
         for x in ast.walk(top[name]):
@@ -139,12 +138,29 @@ def main(argv=None) -> int:
     if a.out.exists() and any(a.out.iterdir()):
         print(f"refusing to write into a non-empty directory: {a.out}", file=sys.stderr)
         return 2
+    engine_inputs: dict[str, bytes] = {}
+
+    def engine_source(name: str) -> str:
+        if name not in engine_inputs:
+            engine_inputs[name] = (m / name).read_bytes()
+        return source_text(engine_inputs[name])
+
+    templates = {}
+    for path in sorted(TEMPLATES.rglob("*")):
+        relative = path.relative_to(TEMPLATES)
+        if path.is_file() and "__pycache__" not in relative.parts and path.suffix not in {".pyc", ".pyo"}:
+            templates[relative] = path.read_bytes()
+    module_templates = {
+        path: raw for path, raw in templates.items()
+        if path.parent.as_posix() == "src/rggmci" and path.suffix == ".py"
+    }
+
     verbatim = list(VERBATIM)
     lift_extra = {}
     intake_sources = set(VERBATIM) | {src for specs in LIFT.values() for src, _ in specs}
     capture_readers = any(isinstance(node, ast.ImportFrom) and node.level == 1
                           and node.module in {"source_context", "archive_snapshot"}
-                          for name in intake_sources for node in ast.walk(ast.parse((m / name).read_text())))
+                          for name in intake_sources for node in ast.walk(ast.parse(engine_source(name))))
     if capture_readers:
         for name in ("source_context.py", "archive_snapshot.py"):
             if not (m / name).is_file():
@@ -158,7 +174,7 @@ def main(argv=None) -> int:
     used: dict[str, str] = {}
 
     for f in verbatim:
-        text = (m / f).read_text()
+        text = engine_source(f)
         if f == "rggmci.py":
             text = _rewrite_optional_guard_import(text)
             for old, new in IMPORT_REWRITES.items():
@@ -173,23 +189,23 @@ def main(argv=None) -> int:
                     text = text.replace(old, new)
                     lift_extra[target] = specs
         (pkg / ("core.py" if f == "rggmci.py" else f)).write_text(text)
-        used[f"mamey/{f}"] = sha(m / f)
+        used[f"mamey/{f}"] = hashlib.sha256(engine_inputs[f]).hexdigest()
 
     for f, target in RENAMED.items():
-        text = (m / f).read_text()
+        text = engine_source(f)
         shipped = {m.removesuffix(".py") for m in verbatim}
         for line in text.splitlines():   # relative imports only of modules the package also ships
             if line.startswith("from .") and line.split()[1].lstrip(".") not in shipped:
                 raise SystemExit(f"RENAMED_MODULE_NOT_STANDALONE: mamey/{f} imports from the engine: {line}")
         (pkg / target).write_text(text)
-        used[f"mamey/{f}"] = sha(m / f)
+        used[f"mamey/{f}"] = hashlib.sha256(engine_inputs[f]).hexdigest()
 
     for target, specs in {**LIFT, **lift_extra}.items():
         parts, header = [], ['"""Lifted by build_rggmci_package.py from Sapote-Mamey source. Do not edit here."""',
                              "from __future__ import annotations"]
         for src_name, names in specs:
-            code, imports, got = lift(m / src_name, names)
-            used[f"mamey/{src_name}"] = sha(m / src_name)
+            code, imports, got = lift(src_name, engine_source(src_name), names)
+            used[f"mamey/{src_name}"] = hashlib.sha256(engine_inputs[src_name]).hexdigest()
             parts.append(f"# --- from mamey/{src_name}: {', '.join(sorted(got))}\n{code}")
             for imp in imports:
                 if imp.startswith("from __future__"):
@@ -216,44 +232,60 @@ def main(argv=None) -> int:
         (pkg / target).write_text(body)
 
     # Guard: every relative import in the package, including one inside a function, names a module it ships.
-    shipped_modules = {q.stem for q in pkg.glob("*.py")} | {q.stem for q in (TEMPLATES / "src/rggmci").glob("*.py")}
-    for q in sorted(pkg.glob("*.py")) + sorted((TEMPLATES / "src/rggmci").glob("*.py")):
-        for node in ast.walk(ast.parse(q.read_text())):
+    modules = {path.relative_to(a.out): path.read_bytes() for path in sorted(pkg.glob("*.py"))}
+    duplicate_modules = modules.keys() & module_templates.keys()
+    if duplicate_modules:
+        raise SystemExit(f"STANDALONE_TEMPLATE_COLLISION: {min(duplicate_modules)}")
+    modules.update(module_templates)
+    shipped_modules = {path.stem for path in modules}
+    for q, raw in modules.items():
+        for node in ast.walk(ast.parse(source_text(raw))):
             if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module \
                     and node.module.split(".")[0] not in shipped_modules:
                 raise SystemExit(f"STANDALONE_IMPORT_UNRESOLVED: {q.name}:{node.lineno} imports .{node.module}, "
                                  "which the package does not ship")
 
     # Guard: every engine BGCRecord field the scorer touches must exist on the standalone record.
-    eng_fields = [s.target.id for n in ast.parse((m / "models.py").read_text()).body
+    eng_fields = [s.target.id for n in ast.parse(engine_source("models.py")).body
                   if isinstance(n, ast.ClassDef) and n.name == "BGCRecord"
                   for s in n.body if isinstance(s, ast.AnnAssign)]
-    core_src = (m / "rggmci.py").read_text()
+    core_src = engine_source("rggmci.py")
     touched = {x.attr for x in ast.walk(ast.parse(core_src)) if isinstance(x, ast.Attribute)}
     touched |= set(__import__("re").findall(r'getattr\(\s*\w+\s*,\s*"(\w+)"', core_src))
     needed = {f for f in eng_fields if f in touched}
-    have = {s.target.id for n in ast.parse((TEMPLATES / "src/rggmci/_records.py").read_text()).body
+    records_text = source_text(templates[pathlib.Path("src/rggmci/_records.py")])
+    have = {s.target.id for n in ast.parse(records_text).body
             if isinstance(n, ast.ClassDef) for s in n.body if isinstance(s, ast.AnnAssign)}
     if needed - have:
         raise SystemExit(f"RECORD_FIELDS_MISSING: the scorer reads {sorted(needed - have)} but _records.BGCRecord lacks them")
 
-    for t in TEMPLATES.rglob("*"):
-        if t.is_file():
-            dst = a.out / t.relative_to(TEMPLATES)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(t, dst)
-    shutil.copy2(a.bundle / "LICENSE", a.out / "LICENSE")
+    package_inputs: dict[str, str] = {}
+    for relative, raw in templates.items():
+        dst = a.out / relative
+        if dst.exists() or dst in {pkg / "PROVENANCE.json", a.out / "LICENSE"}:
+            raise SystemExit(f"STANDALONE_TEMPLATE_COLLISION: {relative}")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(raw)
+        shutil.copystat(TEMPLATES / relative, dst)
+        package_inputs[f"packaging/rggmci/templates/{relative.as_posix()}"] = hashlib.sha256(raw).hexdigest()
+    license_path = a.bundle / "LICENSE"
+    license_bytes = license_path.read_bytes()
+    (a.out / "LICENSE").write_bytes(license_bytes)
+    shutil.copystat(license_path, a.out / "LICENSE")
+    package_inputs["LICENSE"] = hashlib.sha256(license_bytes).hexdigest()
+    stamp_bytes = (a.bundle / "BUILD_STAMP.txt").read_bytes()
+    package_inputs["BUILD_STAMP.txt"] = hashlib.sha256(stamp_bytes).hexdigest()
 
     stamp = {}
-    for line in (a.bundle / "BUILD_STAMP.txt").read_text().splitlines():
+    for line in source_text(stamp_bytes).splitlines():
         if "=" in line:
             k, v = line.split("=", 1)
             stamp[k.strip()] = v.strip()
     import tomllib
-    pkg_version = tomllib.loads((TEMPLATES / "pyproject.toml").read_text())["project"]["version"]
+    pkg_version = tomllib.loads(source_text(templates[pathlib.Path("pyproject.toml")]))["project"]["version"]
     prov = {"package_version": pkg_version,
             "built_from_bundle": stamp.get("version"), "engine": stamp.get("engine"), "build": stamp.get("build"),
-            "source_sha256": used}
+            "source_sha256": used, "package_input_sha256": package_inputs}
     (pkg / "PROVENANCE.json").write_text(json.dumps(prov, indent=1) + "\n")
     print(f"built rggmci {pkg_version} from Sapote-Mamey {stamp.get('version')} (engine {stamp.get('engine')}) -> {a.out}")
     return 0

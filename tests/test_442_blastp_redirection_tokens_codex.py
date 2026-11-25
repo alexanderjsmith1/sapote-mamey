@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+from shlex import quote
 import subprocess
 
 import pytest
@@ -50,7 +51,7 @@ def test_hook_denies_runner_reached_after_prefix_redirect(tmp_path, prefix):
     ps.chmod(0o755)
     env = dict(os.environ, PATH=f"{stub}{os.pathsep}{os.environ['PATH']}",
                SAPOTE_BLASTP_MAX_LANES="2")
-    command = f"{prefix} bash {launcher}"
+    command = f"{prefix} bash {quote(str(launcher))}"
     subprocess.run(["bash", "-n", "-c", command], check=True, capture_output=True)
     run = subprocess.run(["bash", str(HOOK)],
                          input=json.dumps({"tool_input": {"command": command}}),

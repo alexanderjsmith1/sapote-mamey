@@ -54,7 +54,7 @@ def test_grid_pages_flow_sets_and_continue_letters(tmp_path):
     assert len(mtc.pdf_axis_panels_grid(out / "PAGE_GRID_query_PCOA_page1.pdf", 2, 2, 4)) == 4
     for s in SETS:
         assert (out / f"GENOMES_USED_{s}.tsv").exists()
-    assert "reference genomes (cluster centroids)" == p1["legend"]["ref"]   # shared legend: no per-set n (the caption gives it)
+    assert "Reference genomes (cluster centroids)" == p1["legend"]["ref"]   # shared legend: no per-set n (the caption gives it)
 
 
 def test_grid_needs_pcoa_page(tmp_path):

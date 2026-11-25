@@ -25,6 +25,7 @@ except ImportError:
     from mamey.csv_safety import SafeDictWriter as _SafeDictWriter, SafeWriter as _SafeWriter
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -100,7 +101,7 @@ def _write_rows(path: Path, rows: list[dict[str, str]], fields: list[str]) -> No
 
 
 def verify_coverage_quarantine(path: Path) -> None:
-    """Reject source-reported coverage above 100 unless it is explicitly held.
+    """Reject invalid coverage unless it is explicitly quarantined.
 
     Some legacy comparator exports contain aggregate or denominator-ambiguous
     coverage values above 100 percent.  Those bytes may remain as provenance,
@@ -111,24 +112,32 @@ def verify_coverage_quarantine(path: Path) -> None:
     with path.open(newline="", encoding="utf-8-sig") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
         fields = set(reader.fieldnames or [])
-        if "pct_coverage" not in fields:
+        raw_fields = tuple(name for name in ("pct_coverage", "source_pct_coverage") if name in fields)
+        if not raw_fields and "usable_pct_coverage" not in fields:
             return
         for line_number, row in enumerate(reader, start=2):
-            raw = (row.get("pct_coverage") or "").strip()
             usable = (row.get("usable_pct_coverage") or "").strip()
-            if raw:
+            state = (row.get("coverage_state") or "").upper()
+            for name in raw_fields:
+                raw = (row.get(name) or "").strip()
+                if not raw:
+                    continue
                 try:
                     coverage = float(raw)
                 except ValueError as exc:
+                    if name == "source_pct_coverage" and state == "COVERAGE_UNPARSEABLE_HOLD" and not usable:
+                        continue
                     raise ValueError(
-                        f"Non-numeric pct_coverage in {path.name}:{line_number}"
+                        f"Non-numeric {name} in {path.name}:{line_number}"
                     ) from exc
-                if coverage > 100.0:
-                    state = (row.get("coverage_state") or "").upper()
-                    if "HOLD" not in state or usable:
-                        raise ValueError(
-                            f"Coverage above 100 is not quarantined in {path.name}:{line_number}"
-                        )
+                if coverage > 100.0 and ("HOLD" not in state or usable):
+                    raise ValueError(
+                        f"Coverage above 100 is not quarantined in {path.name}:{line_number}"
+                    )
+                if math.isnan(coverage) and (state != "COVERAGE_UNPARSEABLE_HOLD" or usable):
+                    raise ValueError(f"Invalid {name} is not quarantined in {path.name}:{line_number}")
+                if coverage < 0.0 and (("HOLD" not in state and state != "COVERAGE_NEGATIVE_INVALID") or usable):
+                    raise ValueError(f"Negative {name} is not quarantined in {path.name}:{line_number}")
             if usable:
                 try:
                     usable_coverage = float(usable)
@@ -139,6 +148,10 @@ def verify_coverage_quarantine(path: Path) -> None:
                 if usable_coverage > 100.0:
                     raise ValueError(
                         f"Usable coverage above 100 in {path.name}:{line_number}"
+                    )
+                if usable_coverage < 0.0 or not math.isfinite(usable_coverage):
+                    raise ValueError(
+                        f"Invalid usable_pct_coverage in {path.name}:{line_number}"
                     )
 
 

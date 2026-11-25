@@ -24,14 +24,16 @@ Identify each locus as **strain / full node-or-contig / region / BGC alias**, co
 
 ## 3. Draw the figure
 
+The standard renderer and seal check require a single matching triage board to use its rows. A compiled report holds triage-dependent sections when several boards match. Choose a fresh output folder for each run. The renderer can leave earlier output files in a reused folder.
+
 ```bash
 python mamey_run.py render-figures --package ../EXAMPLE-review \
   --outdir reviews/EXAMPLE/standard
 ```
 
-Expect `top_antibacterial_leads.png`, `top_antifungal_leads.png`, `figure_manifest.csv` and `FIGURE_QA.md` in the output folder. An exit code of 0 does not prove both images exist; check the folder. Other figure sets and renderers are in the [figure guide](FIGURES_START_HERE.md).
+Read the current `FIGURE_QA.md` and the rows in `figure_manifest.csv`. Confirm every selected image is present and has an `OK` manifest row from this run. The standard charts are `top_antibacterial_leads.png` and `top_antifungal_leads.png`. Their bars show the `AB_auto` and `AF_auto` routing priors. Use the board named in the manifest's `source_table` field. Lead exclusions are applied before ranking. The manifest records the SHA-256 of the board bytes read and of each chart's PNG and SVG. When you run `render-all-figures`, it gathers the current standard lead files after checking their hashes. Other figure sets are in the [figure guide](FIGURES_START_HERE.md).
 
-In `FIGURE_QA.md`, each figure shows `[PASS]`, `[FAIL]` or `[SKIP]`. If no rows qualify, a figure can be skipped and `NO_FIGURES_RENDERED.md` appears.
+An exit code of 0 can accompany a header-only figure manifest and `NO_FIGURES_RENDERED.md` when no rows qualify. A missing triage board returns exit 1 and writes a QA failure and the no-figure note. On that route the renderer leaves any old manifest in place. Skip image QA when the current run produced no images and record the reason in the index.
 
 Check the images:
 
@@ -40,7 +42,7 @@ python tools/figure_render_qc.py reviews/EXAMPLE/standard \
   --out reviews/EXAMPLE/standard-qa --ocr require --print-width-in 6
 ```
 
-Set the width to your layout. `--ocr require` makes the run fail when text cannot be checked; it reads SVG text or macOS OCR. Use a fresh `--out` folder, because an existing one is refused. Read `RENDER_QC.md` and `RENDER_QC.tsv` in the output folder, then look at every image yourself for clipped labels, wrong units and the rows you meant to show.
+Set the width to your layout. `--ocr require` makes the run fail when text cannot be checked; it reads SVG text or macOS OCR. Choose a separate `--out` folder without earlier QA reports. Read `RENDER_QC.md` and `RENDER_QC.tsv` in the output folder, then look at every image yourself for clipped labels, wrong units and the rows you meant to show.
 
 ## 4. Write the caption
 
@@ -61,7 +63,7 @@ Keep one index with a row for each figure:
 | Source table | `EXAMPLE_4_triage_board.csv` (`figure_manifest.csv` lists the figures made, not the plotted data) |
 | Plotted rows | the triage-board rows you plotted, copied or filtered into your own file |
 | Calculation and rows used | top 10 by score after exclusions; 10 of 31 |
-| Script or settings | the `render-figures` command above, with the package checksum |
+| Script or settings | the `render-figures` command above, with the working source table's SHA-256 |
 | Image and formats | `top_antibacterial_leads.png` (omitted: PDF, with reason) |
 | Caption file and Methods text | `<image name>_CAPTION.md` |
 | Checks passed | `FIGURE_QA.md` clean; `RENDER_QC.md` read; images viewed |
@@ -74,6 +76,8 @@ Hash each file with `shasum -a 256 <file>`. Note which checks passed and what is
 ## 6. Hand it over
 
 See the [preflight manual](../wiki/Figure-Factory-Preflight-and-Methods-Manual.md), the [deliverable contract](DELIVERABLE_CONTRACT.md) for the files to include and [portable evidence roots](PORTABLE_EVIDENCE_WORKSPACE.md) for linking a larger project. To keep the package in a checked store, see [Keep results in a Strain Master](DATA_HOME.md).
+
+Run the deliverable gate for links and structure. Send a SHA-256 list with paths relative to the handoff folder. From the received folder, run `shasum -a 256 -c SHA256SUMS.txt` if that is the list's filename. For a renderer that emits a completed `render_receipt.json`, run render QA with `--render-receipt-sha256` set to the receipt hash recorded by the sender. The standard lead renderer supplies a figure manifest and QA note. Record the file hashes yourself for that route.
 
 Before sharing an archive, open it and look for private data, comments and local paths. Check public accessions and any type-material label against their deposited records.
 

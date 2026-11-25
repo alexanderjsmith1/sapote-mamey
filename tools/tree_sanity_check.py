@@ -344,7 +344,7 @@ def check(treefile, abs=0.25, factor=10.0, dominate=0.50, outgroup=None, require
     # at "100% of tree depth" -- technically not the pruning ACTION text, but the offender block
     # itself still names the real outgroup stem as a branch-length pathology, which is the
     # "misleading DOMINATING_BRANCH on the outgroup's own stem" the standing rule was written to
-    # stop (EGGPLANT_413_gate_outgroup_awareness, case H).
+    # stop (case H).
     if require_outgroup_match and unmatched_terms:
         fails.append(("OUTGROUP_UNMATCHED", []))
     if degenerate:

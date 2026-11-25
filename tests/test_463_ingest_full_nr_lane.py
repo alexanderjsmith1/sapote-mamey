@@ -1,5 +1,7 @@
 """Full-nr runner lanes reach the hits store as ncbi_nr; other top-10 CSVs keep their channel rule.
 
+Card 466 ingest_all_runner_lanes: every runner lane is read, not only _STRAINGAP_SINGLE_NR_.
+
 nr_rid_runner writes `_STRAINGAP_SINGLE_NR_*/results/**/*_blastp_top10.csv` when RID_DATABASE=nr.
 Those CSVs have no channel column. The ingest tool used to skip the lane; the suffix and the lane
 folder now imply ncbi_nr / nr. Synthetic CSVs only; never runs BLAST.
@@ -20,6 +22,7 @@ spec.loader.exec_module(tool)
 FIELDS = ["strain", "gene", "bgc_id", "hit_rank", "subject_acc", "subject_def"]
 NR_LANE = "Blastp RESULTS/_STRAINGAP_SINGLE_NR_SOFTWARE/results/SOFTWARE/geneA/geneA_blastp_top10.csv"
 OTHER = "Blastp RESULTS/_SOMEWHERE_ELSE/results/SOFTWARE/geneA/geneA_blastp_top10.csv"
+OUTSIDE = "elsewhere/SOFTWARE/geneA/geneA_blastp_top10.csv"
 
 
 def make_store(root):
@@ -43,9 +46,11 @@ def write_lane(root, relative):
     return path
 
 
-def test_implied_channel_needs_the_nr_lane_folder():
+def test_implied_channel_follows_the_runner_suffix_in_any_lane():
+    # Card 466 ingest_all_runner_lanes: the runner names the file by database, so any lane's plain top-10 is nr.
     assert tool._implied_channel(Path(NR_LANE)) == ("ncbi_nr", "nr")
-    assert tool._implied_channel(Path(OTHER)) is None
+    assert tool._implied_channel(Path(OTHER)) == ("ncbi_nr", "nr")
+    assert tool._implied_channel(Path(OUTSIDE)) is None
     assert tool._implied_channel(Path("x/_STRAINGAP_SINGLE_CLNR_S/results/g_blastp_top10_clustered.csv")) == (
         "ncbi_clustered_nr", "nr_cluster_seq")
 
@@ -61,8 +66,8 @@ def test_full_nr_lane_rows_are_admitted_as_ncbi_nr(tmp_path, capsys):
     assert rows == [(1, "ncbi_nr", "nr", rel), (2, "ncbi_nr", "nr", rel)]
 
 
-def test_top10_csv_outside_nr_lane_is_not_globbed(tmp_path, capsys):
+def test_top10_csv_outside_runner_results_is_not_globbed(tmp_path, capsys):
     db = make_store(tmp_path)
-    write_lane(tmp_path, OTHER)
+    write_lane(tmp_path, OUTSIDE)
     assert tool.main(["--root", str(tmp_path), "--db", str(db)]) == 0
     assert "rows to add: 0" in capsys.readouterr().out

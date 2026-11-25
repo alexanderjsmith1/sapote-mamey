@@ -24,7 +24,7 @@ check the source, size, terms and destination.
 Run doctor from an editable program folder:
 
 ```bash
-python mamey_run.py doctor
+python3 mamey_run.py doctor
 ```
 
 When at least one dataset is found, the line `External datasets provisioned` gives a count such
@@ -34,7 +34,7 @@ for each dataset; it does print the exclusions-file path on its governed-denomin
 that source is bound. To see the resolved path for each dataset, run this from the bundle root:
 
 ```bash
-python -c "import json; from mamey import external_data as x; print(json.dumps(x.status(), indent=2))"
+python3 -c "import json; from mamey import external_data as x; print(json.dumps(x.status(), indent=2))"
 ```
 
 [Install](INSTALL.md#doctor-scope-and-write-probe) explains `doctor`'s temporary write probe. Keep the existing project layout:
@@ -42,7 +42,7 @@ python -c "import json; from mamey import external_data as x; print(json.dumps(x
 
 For generic datasets, lookup tries the dataset variable, then
 `MAMEY_DATA_ROOT` plus the subdirectory below, then the legacy bundle location.
-A candidate needs its named probe file; an invalid override can fall through. For example, `export MAMEY_MIBIG_DIR=/data/mibig` makes the lookup use that folder if it holds the probe file. Then run the command above to see the path it resolves.
+A candidate needs its named probe as a regular file; an invalid override can fall through. For example, `export MAMEY_MIBIG_DIR=/data/mibig` makes the lookup use that folder if it holds the probe file. Then run the command above to see the path it resolves.
 
 | Dataset | Variable | Subdirectory | Probe |
 |---|---|---|---|
@@ -99,7 +99,10 @@ only `MAMEY_NPATLAS_DIR` (or the legacy `SM_NPATLAS_DIR`, which warns) and its f
 So `doctor` can count NP Atlas as provisioned from `$MAMEY_DATA_ROOT/npatlas/np_atlas.json`
 while the reader finds no references. Set `MAMEY_NPATLAS_DIR` to the folder that holds the two
 reference files. The reader caches its index per process, so start a fresh process after you
-change those files. `status()` reports `consumer_ready` for the reader's view. Other rules are in
+change those files. `status()` reports `consumer_ready` when a fresh read finds
+at least one usable named compound. It lists the admitted files and any files
+that could not be read or had an invalid record structure. Check those lists if
+you expected both reference files. Other rules are in
 [NP Atlas provisioning](NPATLAS_PROVISIONING.md).
 
 The literature builder `mamey/data/literature/_corpus/pubmed_ingest.py` reads

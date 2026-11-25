@@ -28,3 +28,33 @@ def test_handoff_scope_exception_is_documented(tmp_path,case):
     else:
         assert result["selected_bgcs"]==["BGC001","BGC002"] and len(members)==1
         assert "With a partial crosswalk it includes only mapped selected regions and can omit the others" in page
+
+
+@pytest.mark.parametrize("case,error", [
+    ("crosswalks", "AMBIGUOUS_HANDOFF_CROSSWALKS"),
+    ("conflict", "HANDOFF_CROSSWALK_MAPPING_CONFLICT"),
+    ("members", "HANDOFF_REGION_BASENAME_AMBIGUOUS"),
+    ("case_collision", "HANDOFF_REGION_BASENAME_AMBIGUOUS"),
+])
+def test_handoff_refuses_ambiguous_asset_mappings(tmp_path, case, error):
+    package = tmp_path / "package"
+    package.mkdir()
+    (package / "fixture_4_triage_board.csv").write_text("BGC_ID,Corrected_rank\nBGC001,1\n")
+    crosswalk = package / "fixture_2b_bgc_crosswalk.csv"
+    crosswalk.write_text("bgc_id,source_gbk\nBGC001,fixture.region001.gbk\n")
+    if case == "crosswalks":
+        (package / "other_2b_bgc_crosswalk.csv").write_bytes(crosswalk.read_bytes())
+    if case == "conflict":
+        with crosswalk.open("a") as stream:
+            stream.write("BGC001,other.region001.gbk\n")
+    source = tmp_path / "source.zip"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("one/fixture.region001.gbk", "synthetic first asset")
+        if case in {"members", "case_collision"}:
+            alias = "fixture.region001.gbk" if case == "members" else "FIXTURE.region001.gbk"
+            archive.writestr(f"two/{alias}", "synthetic second asset")
+    output = tmp_path / "handoff.zip"
+    output.write_bytes(b"previous handoff fixture")
+    with pytest.raises(ValueError, match=error):
+        build_handoff(package, source, output, top_n=1)
+    assert output.read_bytes() == b"previous handoff fixture"

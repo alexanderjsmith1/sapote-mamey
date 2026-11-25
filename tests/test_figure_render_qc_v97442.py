@@ -183,3 +183,46 @@ def test_manifest_checks_companions_at_the_source_and_carries_defect_notes(tmp_p
     bad = _flags(res, "144_FIG_035b_counts.png")
     assert any(lv == "error" and "mixed strictness" in m for lv, m in bad)
     assert qc.main(["--manifest", str(tmp_path / "review" / "MANIFEST.tsv"), "--ocr", "off"]) == 2
+
+
+
+def test_failed_ocr_input_is_retried_and_success_is_reused(tmp_path, monkeypatch):
+    ocr = qc.Ocr.__new__(qc.Ocr)
+    ocr.bin = tmp_path / "fake_ocr"
+    ocr.cache_file = tmp_path / "ocr.tsv"
+    ocr.cache = {"digest": ["<<unreadable>>"]}
+    png = Path("image.png")
+    responses = iter([
+        qc.subprocess.CompletedProcess([], 1, "", "synthetic temporary failure"),
+        qc.subprocess.CompletedProcess([], 0, "image.png\tRecovered text\n", ""),
+    ])
+    monkeypatch.setattr(qc.subprocess, "run", lambda *args, **kwargs: next(responses))
+    assert ocr.read({png: "digest"})[png] is None
+    assert not ocr.cache_file.exists()
+    assert ocr.read({png: "digest"})[png] == ["Recovered text"]
+    assert ocr.read({png: "digest"})[png] == ["Recovered text"]
+    assert ocr.cache_file.read_text() == "digest\tRecovered text\n"
+
+
+def test_no_figures_does_not_start_ocr(tmp_path, monkeypatch, capsys):
+    def unexpected_ocr(*args, **kwargs):
+        pytest.fail("OCR started for an empty selection")
+
+    monkeypatch.setattr(qc, "Ocr", unexpected_ocr)
+    destination = tmp_path / "qa"
+    assert qc.main([str(tmp_path), "--out", str(destination), "--ocr", "require"]) == 1
+    assert "no figures found" in capsys.readouterr().err
+    assert not destination.exists()
+
+
+def test_required_text_can_come_from_svg_without_ocr(tmp_path, monkeypatch):
+    _png(tmp_path / "example.png")
+    _svg(tmp_path / "example.svg", "Counts of regions across isolates")
+    _complete(tmp_path, "example")
+    def unexpected_ocr(*args, **kwargs):
+        pytest.fail("OCR started with usable SVG text")
+
+    monkeypatch.setattr(qc, "Ocr", unexpected_ocr)
+
+    assert qc.main([str(tmp_path), "--ocr", "require", "--out", str(tmp_path / "qa")]) == 0
+    assert "text not checked 0" in (tmp_path / "qa" / "RENDER_QC.md").read_text()

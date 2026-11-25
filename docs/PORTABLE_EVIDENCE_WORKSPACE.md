@@ -53,13 +53,18 @@ An override must be absolute and must name a root already declared in the config
 
 ## Build the draft reports
 
+From the project directory, give Python the path to the bundle launcher.
+
 ```bash
-python mamey_run.py build-bgc-drafts \
+python /ABS/sapote-mamey/mamey_run.py build-bgc-drafts \
   --evidence-root-config sapote-evidence-roots.json \
   --source-manifest source-manifest.json \
-  --program-spec program-specs/report-program.json \
-  --evidence-root blastp=/data/current-blastp
+  --program-spec program-specs/report-program.json
 ```
+
+If you relocated only one data root, add an override such as
+`--evidence-root 'evidence=/data/current evidence'` for the minimal example below.
+The source hashes still have to match.
 
 The command reads the three JSON files. It does not create them. It writes the report folder named by the spec's `output`, and it refuses to run if that folder exists. On success it prints a manifest with `"status": "DRAFT_BUILT_NOT_ACCEPTED_NOT_INTEGRATED"`. That status means drafts exist, not that anyone accepted them.
 
@@ -123,7 +128,7 @@ python -m mamey.workspace_source_discovery gate-report \
   --strain EXAMPLE --require ANTISMASH_INVENTORY
 ```
 
-A pass prints `PASS_SOURCE_DISCOVERY_AND_DECISIONS_BOUND`. A failure prints a `reason_code`, for example `MATERIAL_COLLECTION_DECISION_MISSING` with the ids to decide, or `REQUIRED_COLLECTION_TYPE_NOT_CONSUMED`. Two collections of one required type need exactly one `CONSUME` and the other marked `SUPERSEDED_WITH_RECEIPT`; otherwise the result is `PARALLEL_GENERATION_UNRESOLVED`. Hash the catalog and decision files again after every edit. The manifest must carry the new hashes.
+A pass prints `PASS_SOURCE_DISCOVERY_AND_DECISIONS_BOUND`. A failure prints a `reason_code`, for example `MATERIAL_COLLECTION_DECISION_MISSING` with the ids to decide, or `REQUIRED_COLLECTION_TYPE_NOT_CONSUMED`. Two collections of one required type need exactly one `CONSUME` and the other marked `SUPERSEDED_WITH_RECEIPT`; otherwise the result is `PARALLEL_GENERATION_UNRESOLVED`. Hash the catalog and decision files again after every edit. Update the catalog and decision entries of the source manifest with the new hashes.
 
 ### A minimal working set
 
@@ -194,7 +199,9 @@ BGC001,NODE_7_length_90000_cov_40.0,NODE_7_length_90000_cov_40.0,region001,NRPS,
 
 `BGC_ID`, `antiSMASH_Region`, `Products`, `Length_kb` and `Boundary` are required. The node comes from `Node_ID`, or from `Contig` when `Node_ID` is empty. `Start` and `End` are optional.
 
-**Report roster** (tab-separated). Use it instead of `inventories`: set `roster_source_id` to its logical ID and give `strain_profiles` as a map of strain to profile, for example `{"EXAMPLE": "relaxed"}`. The set of strains in the roster must equal the set in `strain_profiles`. Required columns are `strain`, `strain_queue_rank`, `primary_user_locator`, `source_scoped_bgc_alias`, `products`, `length_kb`, `boundary`, `selection_lane`, `activity_route` and `prior_activity_routing_score`. Leave `prior_activity_routing_score` empty if you have none. The locator is `NODE / region`, with spaces around the slash. Each strain and rank pair must be unique.
+**Report roster** (tab-separated). Use it instead of `inventories`: set `roster_source_id` to its logical ID and give `strain_profiles` as a map of strain to profile, for example `{"EXAMPLE": "relaxed"}`. The set of strains in the roster must equal the set in `strain_profiles`. Required columns are `strain`, `strain_queue_rank`, `primary_user_locator`, `source_scoped_bgc_alias`, `products`, `length_kb`, `boundary`, `selection_lane`, `activity_route` and `prior_activity_routing_score`. Leave `prior_activity_routing_score` empty if you have none. Use `NODE / region` for the locator, with spaces around the slash. Each strain and rank pair
+must be unique. Within each strain, give every row a distinct, non-empty source-scoped BGC
+alias without surrounding whitespace. The draft uses that alias to join preliminary BLASTP and comparator rows.
 
 ```text
 strain	strain_queue_rank	primary_user_locator	source_scoped_bgc_alias	products	length_kb	boundary	selection_lane	activity_route	prior_activity_routing_score
@@ -281,7 +288,15 @@ Each `source_id` must resolve through the manifest. The two CSV formats need the
 - `MIBIG_PER_GENE_CSV`: `bgc_id`, `query_gene`, `subject_gene`, `mibig_accession`, `mibig_compound`, `pct_identity`, `pct_coverage`.
 - `CLUSTERBLAST_PER_GENE_CSV`: `bgc_id`, `query_gene`, `subject_gene`, `pct_identity`, `pct_coverage`.
 
-These are preliminary evidence. A `PUBLIC` build rejects them.
+Each table is scoped to the declared strain and joins through the inventory or roster's
+source-scoped BGC alias. For a draft with matching rows, open
+`COMPARATOR_EVIDENCE_LEDGER.tsv` to find the logical source ID, its SHA-256 and the per-locus
+table path. Keep the MiBIG/KnownClusterBlast and ClusterBlast tables as separate channels.
+
+A matching locus tag records a possible join to the current gene inventory. The submitted
+query bytes and run receipts are still unbound. Blank or out-of-range coverage is held in the
+coverage state, with the raw value preserved. A zero-row result records only the scope of
+this input table. A `PUBLIC` build rejects these preliminary comparator sources.
 
 ## Attach a review tranche
 
@@ -291,7 +306,7 @@ A finished scientific review is attached on top of a base report. The base repor
 python mamey_run.py attach-bgc-overlays --help
 ```
 
-Every flag in that help is required. Take the values from your review package, not from folder names:
+Every input flag shown in the usage line is required for an overlay run. Take the values from your review package, not from folder names:
 
 - `--base-report-root` and `--out`: the base report folder and a new overlay folder.
 - `--review-root`, `--source-manifest`, `--analysis`, `--paragraph-disposition`: the review files. Repeat `--analysis` and `--paragraph-disposition` once per file. The review team defines these tables; there is no bundled template.
@@ -299,7 +314,7 @@ Every flag in that help is required. Take the values from your review package, n
 - `--source-discovery-catalog` and `--source-discovery-decisions`, each with its `--expected-...-sha256`.
 - `--expected-reviewed-loci`, `--required-disposition-module`, `--allowed-review-role`, `--required-collection-type`: the acceptance scope. Repeat the last three once per value.
 
-The command checks that strain, assembly, node, region and region key agree with the base report index. It re-hashes the review package and every indexed base-report file. It writes only an overlay and a module-state delta. Target tables with source-reported coverage above 100 percent fail unless that value is quarantined. Keep the review manifest unchanged during the build; a change is refused before publication.
+The command checks that strain, assembly, node, region and region key agree with the base report index. It re-hashes the review package and every indexed base-report file. It writes only an overlay and a module-state delta. The overlay checks both legacy `pct_coverage` and normalized `source_pct_coverage` in target TSVs. Keep invalid raw coverage in its rejection or hold state and leave `usable_pct_coverage` blank for that row. Keep the review manifest unchanged during the build; a change is refused before publication.
 
 Success is a new overlay folder with `INDEX.md` and `REVIEW_INDEX.tsv`. They link each exact node/contig-plus-region locator to its base draft and its proposal reconciliation. The source-scoped BGC alias stays secondary. The command does not turn reviewer synthesis into accepted biology.
 

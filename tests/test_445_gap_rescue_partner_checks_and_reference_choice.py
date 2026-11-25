@@ -127,7 +127,9 @@ def test_the_kcb_rank_one_hit_is_the_reference_when_no_reference_is_given(tmp_pa
     assert rc["reference"] == "BGC0000999.gbk" and rc["reference_source"] == "KnownClusterBlast rank 1"
     assert rc["reference_name"] == "ref cluster compound"
     header = next(csv.reader(open(out / "gap_rescue.tsv"), delimiter="\t"))
-    assert header[-len(gdr.PARTNER_CHECK_COLS):] == gdr.PARTNER_CHECK_COLS
+    # ruling 696: the shared-protein columns close the header
+    assert header[-len(gdr.SHARED_COLS):] == gdr.SHARED_COLS
+    assert header[-len(gdr.SHARED_COLS) - len(gdr.PARTNER_CHECK_COLS):-len(gdr.SHARED_COLS)] == gdr.PARTNER_CHECK_COLS
 
 
 def test_without_a_reference_or_a_mibig_folder_the_tool_says_why(tmp_path):

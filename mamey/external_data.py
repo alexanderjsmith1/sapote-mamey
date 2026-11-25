@@ -170,18 +170,18 @@ def resolve(key: str) -> Path | None:
     env = os.environ.get(ds.env_var)
     if env:
         p = Path(env).expanduser()
-        if (p / ds.probe).exists():
+        if (p / ds.probe).is_file():
             return p
 
     root = os.environ.get("MAMEY_DATA_ROOT")
     if root:
         p = Path(root).expanduser() / ds.default_subdir
-        if (p / ds.probe).exists():
+        if (p / ds.probe).is_file():
             return p
 
     if ds.legacy_path:
         p = _repo_root() / ds.legacy_path
-        if (p / ds.probe).exists():
+        if (p / ds.probe).is_file():
             return p
 
     return None

@@ -12,7 +12,7 @@ from tools import _protein_pcoa_resources as pcoa
 
 @pytest.fixture
 def safe_root():
-    with tempfile.TemporaryDirectory(prefix="synthetic-native-owner-", dir=Path('/tmp').resolve()) as name:
+    with tempfile.TemporaryDirectory(prefix="synthetic-native-owner-", dir=Path(tempfile.gettempdir()).resolve()) as name:
         yield Path(name).resolve()
 
 

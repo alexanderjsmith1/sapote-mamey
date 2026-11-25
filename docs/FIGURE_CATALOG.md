@@ -155,8 +155,10 @@ and can still succeed. Reusing an output folder can leave old figures in the cou
 folder.
 
 F11 and F13 holds are results of their own. See [F13 input and status](F13_BGC_DOMAIN_PCA.md). The
-compile report makes locus maps for the top five triage targets. It then collects every image
-under the package, so one figure saved as PNG and SVG counts as two files. That count is not the
-number of admitted panels.
+compile report makes locus maps for the top five triage targets. When `figures/FIGURE_INDEX.csv`
+is present, report section 6 uses the current gathered files whose size and SHA-256 match the
+index. It omits stale rows, unlisted files in `figures/` and the loose copies in
+`figures_rendered/`. Other figure folders retain their existing selection rules. In older
+packages without the index, the report discovers PNG and SVG files in the package.
 
 Source: `mamey/cli.py`, `mamey/cohort_figures.py`, `mamey/compile_report.py`, `mamey/locus_map_v8.py`.

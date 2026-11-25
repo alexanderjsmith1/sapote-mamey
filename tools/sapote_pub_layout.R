@@ -37,7 +37,7 @@ PUB_FONT <- getOption("sapote.pub_font", "Arial")
                    error = function(e) { try(grDevices::dev.off(), silent = TRUE); errs[[d]] <<- conditionMessage(e); FALSE })
     if (ok) {
       if (d == "pdf") warning("PDF drawn with the plain pdf() device: ASCII hyphens are written as U+2212 in the text layer, ",
-                              "so IDs such as AS-441 are not searchable")
+                              "so identifiers containing hyphens may not be searchable as written")
       return(invisible(d))
     }
   }

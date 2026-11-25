@@ -48,6 +48,7 @@ except ImportError:  # direct execution: no parent package to resolve against.
 
 import contextlib
 import csv
+import hashlib
 import math
 import json
 from pathlib import Path
@@ -57,6 +58,7 @@ from mamey.class_architecture import with_family_labels  # antiSMASH families fo
 from . import judgment_store as js
 from . import BUNDLE_VERSION as _ACTIVE_BUNDLE_VERSION
 from .missing_values import is_missing
+from .triage_selection import AmbiguousTriageBoards, select_triage_board
 from .manifest_schema import (
     read_manifest_field, F_ASSEMBLY_TIER, F_INTERIOR_PCT, F_RAW_BGCS,
     F_CORRECTED_BGCS, F_N50, F_CONTIGS, F_MODE, F_ISSUES,
@@ -230,7 +232,7 @@ def _read_manifests(pkg: Path) -> dict[str, Any]:
 
 
 def _triage_rows(pkg: Path) -> tuple[list[str], list[dict]]:
-    csvp = next(pkg.glob("*_4_triage_board.csv"), None) or next(pkg.glob("*triage_board.csv"), None)
+    csvp = select_triage_board(pkg, allow_legacy=True)
     if not csvp:
         return [], []
     with csvp.open(newline="", encoding="utf-8") as f:
@@ -240,6 +242,13 @@ def _triage_rows(pkg: Path) -> tuple[list[str], list[dict]]:
         if any(fields.count(key) > 1 for key in _REPORT_IDENTITY_HEADERS):
             for row in rows:
                 row["__report_duplicate_identity_headers"] = True
+        from collections import Counter
+
+        aliases = [(row.get("BGC_ID") or "").strip() for row in rows]
+        counts = Counter(alias for alias in aliases if alias)
+        for row, alias in zip(rows, aliases):
+            if counts[alias] > 1:
+                row["__report_duplicate_triage_alias"] = True
         return fields, rows
 
 
@@ -325,6 +334,8 @@ def _node_label(row: dict, identity_context: dict | None = None) -> str:
         identity = exact_locus_from_native_inventory_row(strain, row)
     except (ExactLocusIdentityError, ValueError, TypeError, KeyError):
         return _report_identity_hold("ROW_COMPONENT_INVALID", row)
+    if row.get("__report_duplicate_triage_alias"):
+        return _report_identity_hold("DUPLICATE_TRIAGE_ALIAS") + " — " + identity.exact_locus
     if context.get("status") != "BOUND_PACKAGE_IDENTITY":
         return _report_identity_hold("PACKAGE_CONTEXT_UNAVAILABLE", row) + " — " + identity.exact_locus
     if context.get("identities", {}).get(identity.exact_locus) != identity:
@@ -444,7 +455,10 @@ def _kcb_absent(states: dict[str, str] | None, bgc_id) -> tuple[str, str]:
 
 def _decision_matrix(pkg: Path) -> str:
     identity_context = _report_identity_context(pkg)
-    fields, rows = _triage_rows(pkg)
+    try:
+        fields, rows = _triage_rows(pkg)
+    except AmbiguousTriageBoards as exc:
+        return f"# 12. Wet-lab decision matrix\n\n*({exc})*\n"
     if not rows:
         return "# 12. Wet-lab decision matrix\n\n*(triage board CSV not found in package)*\n"
     out = ["# 12. Wet-lab decision matrix\n",
@@ -453,13 +467,17 @@ def _decision_matrix(pkg: Path) -> str:
            "|---|---|---|---|"]
     kcb_states = _kcb_states(pkg)
     for r in rows:
+        label = _node_label(r, identity_context)
+        if r.get("__report_duplicate_triage_alias"):
+            out.append(f"| {label} | HOLD | unknown | Repeated triage alias |")
+            continue
         action, why = _decision_for(r)
         # dereplicate flag: a named KCB hit means a known scaffold to dereplicate against; a blank
         # one is "no" only when KnownClusterBlast reported no hit, otherwise it is not known.
         kcb = (r.get("KCB_top") or r.get("kcb_top") or "").strip()
         derep = ("yes" if kcb and kcb.lower() != "none"
                  else _kcb_absent(kcb_states, r.get("BGC_ID") or r.get("bgc_id"))[1])
-        out.append(f"| {_node_label(r, identity_context)} | {action} | {derep} | {why} |")
+        out.append(f"| {label} | {action} | {derep} | {why} |")
     return "\n".join(out) + "\n"
 
 
@@ -642,7 +660,10 @@ def render_run_level_issues(issues) -> str:
 
 
 def _triage_board(pkg: Path) -> str:
-    fields, rows = _triage_rows(pkg)
+    try:
+        fields, rows = _triage_rows(pkg)
+    except AmbiguousTriageBoards as exc:
+        return f"# 5. Triage board\n\n*({exc})*\n"
     if not rows:
         return "# 5. Triage board\n\n*(triage board CSV not found in package)*\n"
     # Add admitted identity/HOLD; every original column remains in original order.
@@ -655,24 +676,79 @@ def _triage_board(pkg: Path) -> str:
     return f"# 5. Triage board (all BGCs)\n\n{head}{sep}{body}"
 
 
+def _report_figure_selection(pkg: Path) -> tuple[list[Path], str]:
+    """Use the aggregate figure index where present and retain legacy discovery elsewhere."""
+    figures = sorted(pkg.rglob("*.png")) + sorted(pkg.rglob("*.svg"))
+    gathered = pkg / "figures"
+    index = gathered / "FIGURE_INDEX.csv"
+    if not (index.exists() or index.is_symlink()):
+        return figures, ""
+
+    # The aggregate index describes the copies selected from figures_rendered.
+    # Scanning both directories would add back old or rejected files.
+    figures = [p for p in figures if p.relative_to(pkg).parts[0] not in {"figures", "figures_rendered"}]
+    try:
+        if gathered.is_symlink() or index.is_symlink() or not index.is_file():
+            raise ValueError("index must be a regular file in the gather folder")
+        with index.open(encoding="utf-8", newline="") as stream:
+            reader = csv.DictReader(stream, strict=True)
+            headers = reader.fieldnames or []
+            if not {"figure", "state", "bytes", "sha256"} <= set(headers) or len(headers) != len(set(headers)):
+                raise ValueError("index columns are missing or duplicated")
+            records = list(reader)
+            if any(None in row or None in row.values() for row in records):
+                raise ValueError("index row does not match the header")
+        names = [row["figure"] for row in records]
+        if len(names) != len(set(names)):
+            raise ValueError("duplicate figure in index")
+    except (OSError, ValueError, csv.Error):
+        note = "\n*(Figure index could not be verified. Gathered and standard lead figures were withheld.)*\n"
+        return figures, note
+
+    indexed = []
+    failed = stale = 0
+    for row in records:
+        if row["state"] == "UNTRACKED_OR_STALE":
+            stale += 1
+            continue
+        name = row["figure"]
+        member = gathered / (name or "")
+        try:
+            if (row["state"] != "CURRENT_GATHER" or not name or Path(name).name != name
+                    or member.suffix not in {".png", ".svg"} or member.is_symlink() or not member.is_file()
+                    or member.stat().st_size != int(row["bytes"])):
+                raise ValueError("invalid figure binding")
+            with member.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != row["sha256"]:
+                    raise ValueError("figure digest mismatch")
+        except (OSError, ValueError, TypeError):
+            failed += 1
+            continue
+        indexed.append(member)
+
+    notes = []
+    if failed:
+        label = "file" if failed == 1 else "files"
+        notes.append(f"{failed} indexed figure {label} failed verification.")
+    if stale:
+        label = "file was" if stale == 1 else "files were"
+        notes.append(f"{stale} indexed figure {label} marked stale and withheld.")
+    note = "\n*(" + " ".join(notes) + ")*\n" if notes else ""
+    return sorted(figures + indexed, key=lambda p: (p.suffix, p)), note
+
+
 def _figures(pkg: Path, generate: bool = True, preflight_note: str = "",
              absolute_companions: bool = False) -> str:
-    # N3 (v9.7.149c): walk both *.png and *.svg so locus_maps/*.svg from W5
-    # are picked up alongside raster figures. The markdown image syntax
-    # `![alt](path.svg)` is valid for pandoc → LaTeX (PDF) and for HTML.
-    pngs = sorted([p for p in pkg.rglob("*.png")])
-    svgs = sorted([p for p in pkg.rglob("*.svg")])
-    figs = pngs + svgs
-    note = preflight_note
+    figs, selection_note = _report_figure_selection(pkg)
+    note = preflight_note + selection_note
     if not figs and generate:
         # §13 Step 1/2: try to populate figures from already-extracted CSVs before giving up.
         # Best-effort and non-blocking — figure generation needs matplotlib; if it isn't
         # available the report still assembles, with an honest note (mirrors the engine's
         # own GOLD_FIGURES_SKIPPED behaviour).
         made = _try_generate_figures(pkg)
-        pngs = sorted([p for p in pkg.rglob("*.png")])
-        svgs = sorted([p for p in pkg.rglob("*.svg")])
-        figs = pngs + svgs
+        figs, selection_note = _report_figure_selection(pkg)
+        note = preflight_note + selection_note
         if not figs:
             if made == "ERROR":
                 # AUDIT_374: made=="ERROR" means cohort_figures.generate() itself
@@ -698,8 +774,10 @@ def _figures(pkg: Path, generate: bool = True, preflight_note: str = "",
         from .figure_save import FigureSaveRefusal, audit_figure_outputs
         try:
             audit = audit_figure_outputs(pkg)
+            selected = {figure.relative_to(pkg).as_posix() for figure in figs}
             verified_pairs = {row["png"]: row["svg"] for row in audit["figures"]
-                              if row["state"] == "RECEIPT_BOUND_PAIR"}
+                              if row["state"] == "RECEIPT_BOUND_PAIR"
+                              and row["png"] in selected and row["svg"] in selected}
         except (FigureSaveRefusal, OSError, UnicodeError):
             note += "\n*(Figure-pair receipts could not be verified; all formats are retained.)*\n"
     paired_svgs = set(verified_pairs.values())
@@ -711,7 +789,7 @@ def _figures(pkg: Path, generate: bool = True, preflight_note: str = "",
         alternate = verified_pairs.get(rel.as_posix())
         companion_target = (pkg / alternate).resolve() if alternate and absolute_companions else alternate
         companion = f" [SVG version](<{companion_target}>)" if alternate else ""
-        target = f"<{rel}>" if alternate and any(c.isspace() for c in str(rel)) else str(rel)
+        target = f"<{rel}>" if any(c.isspace() for c in str(rel)) else str(rel)
         out.append(f"![{rel.stem}]({target})\n\n*Figure: {rel.stem.replace('_',' ')}.*{companion}\n")
     return "\n".join(out) + note
 
@@ -767,22 +845,25 @@ def _fermentation_draft(pkg: Path) -> str:
     """v9.7.344: deterministic bench/fermentation DRAFT from genus + dominant product classes, so the
     slot fills to a usable starting point (the author refines it). Guidance only — no result claim."""
     # dominant non-housekeeping classes from the triage board
-    tb = next(iter(pkg.glob("*_4_triage_board.csv")), None)
     classes: list[str] = []
     source_notes: list[str] = []
-    if tb:
-        try:
-            import collections
-            c = collections.Counter()
-            for r in csv.DictReader(tb.open(newline="", encoding="utf-8")):
-                for p in with_family_labels(r.get("Products", "") or ""):
-                    p = p.strip().lower()
-                    if p and p not in ("terpene", "ectoine", "other", "saccharide", "carotenoid",
-                                       "hopene", "arylpolyene", "melanin", "napaa", "betalactone"):
-                        c[p] += 1
-            classes = [k for k, _ in c.most_common(6)]
-        except (OSError, UnicodeDecodeError, csv.Error) as exc:
-            source_notes.append(f"TRIAGE_INPUT_INVALID:{type(exc).__name__}")
+    try:
+        import collections
+        c = collections.Counter()
+        _, rows = _triage_rows(pkg)
+        for r in rows:
+            if r.get("__report_duplicate_triage_alias"):
+                continue
+            for p in with_family_labels(r.get("Products", "") or ""):
+                p = p.strip().lower()
+                if p and p not in ("terpene", "ectoine", "other", "saccharide", "carotenoid",
+                                   "hopene", "arylpolyene", "melanin", "napaa", "betalactone"):
+                    c[p] += 1
+        classes = [k for k, _ in c.most_common(6)]
+    except AmbiguousTriageBoards as exc:
+        source_notes.append(str(exc))
+    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        source_notes.append(f"TRIAGE_INPUT_INVALID:{type(exc).__name__}")
     genus = ""
     try:
         from . import modeb_subsections as _ms
@@ -857,7 +938,10 @@ def _key_findings(pkg: Path, m: dict) -> str:
     "discovery lead" status by `mamey/data/rules_registry.json` and must not headline the report's
     one always-populated, reader-facing narrative section."""
     identity_context = _report_identity_context(pkg)
-    _, rows = _triage_rows(pkg)
+    try:
+        _, rows = _triage_rows(pkg)
+    except AmbiguousTriageBoards as exc:
+        return f"# Key findings\n\n*({exc})*\n"
     if not rows:
         return "# Key findings\n\n*(triage table unavailable)*\n"
     def _excluded(r):
@@ -880,11 +964,15 @@ def _key_findings(pkg: Path, m: dict) -> str:
             return value if math.isfinite(value) and value >= 0 else None
         except (TypeError, ValueError):
             return None
-    eligible = [r for r in rows if not _excluded(r)]
+    usable = [r for r in rows if not r.get("__report_duplicate_triage_alias")]
+    eligible = [r for r in usable if not _excluded(r)]
     kcb_states = _kcb_states(pkg)
     out = ["# Key findings\n"]
+    held_count = len(rows) - len(usable)
+    if held_count:
+        out.append(f"- {held_count} triage rows held because their aliases repeat. Check the triage board.")
     if not eligible:
-        out.append("- No BGCs are eligible for the lead summary under the recorded exclusion rules; all records remain in the triage inventory.")
+        out.append("- No rows are eligible for the lead summary. All records remain in the triage board.")
     for r in sorted(eligible, key=lambda row: (_score(row) is not None, _score(row) or 0.0),
                     reverse=True)[:5]:
         kcb = (r.get("KCB_top") or "").strip() or _kcb_absent(kcb_states, r.get("BGC_ID"))[0]
@@ -892,11 +980,11 @@ def _key_findings(pkg: Path, m: dict) -> str:
         out.append(f"- **{_node_label(r, identity_context)}** — {prod}; nearest MIBiG "
                    f"neighbour by protein similarity (KCB): {kcb}. Capacity consistent with this "
                    f"class; product identity requires isolation.")
-    invalid_scores = sum(1 for r in rows if _score(r) is None)
+    invalid_scores = sum(1 for r in usable if _score(r) is None)
     if invalid_scores:
         out.append(f"- **KCB_SCORE_INPUT_INVALID: {invalid_scores} row(s)** — missing or malformed "
                    "KCB scores remain unresolved and were not counted as measured zero.")
-    nnov = sum(1 for r in rows if _score(r) == 0.0)
+    nnov = sum(1 for r in usable if _score(r) == 0.0)
     if nnov:
         out.append(f"- **{nnov} low/zero-KCB BGC(s)** — recorded KCB score is zero. "
                    "This observation alone does not establish an absent comparator, chemical novelty or experimental priority.")
@@ -956,6 +1044,16 @@ def build_report(package_dir: str | Path, generate_figures: bool = True,
     # compiled-report gate uses that mode during `mamey run`, including when
     # the caller explicitly selected `--locus-maps off`.
     locus_map_note = ""
+    if generate_figures:
+        try:
+            _, triage = _triage_rows(pkg)
+        except AmbiguousTriageBoards as exc:
+            generate_figures = False
+            locus_map_note = f"\n*(New figures withheld. {exc})*\n"
+        else:
+            if any(row.get("__report_duplicate_triage_alias") for row in triage):
+                generate_figures = False
+                locus_map_note = "\n*(New figures withheld because triage aliases repeat.)*\n"
     if generate_figures:
         try:
             from . import locus_map as _locus_map
@@ -1144,51 +1242,65 @@ def write_narrative_command(args) -> int:
 
 # ── CLI ────────────────────────────────────────────────────────────────────────
 
-def _svg_to_pdf(src: "Path", dst: "Path") -> bool:
-    """Convert live SVG to vector PDF without passing through a screen raster."""
-    import shutil, subprocess
-    from pathlib import Path as _P
-    src, dst = _P(src), _P(dst)
+def _convert_svg(src: Path, dst: Path, *, kind: str, width: int | None = None) -> bool:
+    """Publish only the fresh derivative from a completed converter attempt."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    src, dst = Path(src), Path(dst)
+    signature = b"%PDF-" if kind == "pdf" else b"\x89PNG\r\n\x1a\n"
     try:
-        import cairosvg
-        cairosvg.svg2pdf(url=str(src), write_to=str(dst))
-        return dst.exists() and dst.stat().st_size > 0
-    except Exception as _swallowed:
-        # CairoSVG is optional; the converter chain below preserves vector-PDF fallback behavior.
-        _LOG.debug("CairoSVG conversion unavailable or failed; trying the next converter: %r", _swallowed)
-    for conv in (["rsvg-convert", "-f", "pdf", "-o", str(dst), str(src)],
-                 ["inkscape", str(src), "--export-type=pdf", f"--export-filename={dst}"]):
-        if shutil.which(conv[0]):
-            try:
-                subprocess.run(conv, capture_output=True, timeout=120, check=True)
-                if dst.exists() and dst.stat().st_size > 0:
-                    return True
-            except Exception:
-                continue
+        with tempfile.TemporaryDirectory(prefix=".svg-conversion-", dir=dst.parent) as work:
+            for backend in ("cairosvg", "rsvg-convert", "inkscape"):
+                staged = Path(work) / f"{backend}.{kind}"
+                try:
+                    if backend == "cairosvg":
+                        import cairosvg
+                        if kind == "pdf":
+                            cairosvg.svg2pdf(url=str(src), write_to=str(staged))
+                        else:
+                            cairosvg.svg2png(url=str(src), write_to=str(staged), output_width=width)
+                    elif shutil.which(backend):
+                        if backend == "rsvg-convert":
+                            options = ["-f", "pdf"] if kind == "pdf" else ["-w", str(width)]
+                            command = [backend, *options, "-o", str(staged), str(src)]
+                        else:
+                            options = [] if kind == "pdf" else [f"--export-width={width}"]
+                            command = [backend, str(src), f"--export-type={kind}",
+                                       f"--export-filename={staged}", *options]
+                        subprocess.run(command, capture_output=True, timeout=120, check=True)
+                    else:
+                        continue
+                    if staged.is_file() and not staged.is_symlink():
+                        with staged.open("rb") as stream:
+                            if stream.read(len(signature)) != signature:
+                                continue
+                            size = staged.stat().st_size
+                            stream.seek(max(len(signature), size - 1024))
+                            ending = stream.read()
+                        if kind == "pdf":
+                            complete = ending.rstrip().endswith(b"%%EOF")
+                        else:
+                            complete = ending.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")
+                        if complete:
+                            staged.replace(dst)
+                            return True
+                except Exception as exc:
+                    _LOG.debug("SVG conversion with %s failed: %r", backend, exc)
+    except OSError as exc:
+        _LOG.debug("SVG conversion staging failed: %r", exc)
     return False
 
 
-def _svg_to_png(src: "Path", dst: "Path", *, output_width: int | None = None) -> bool:
+def _svg_to_pdf(src: Path, dst: Path) -> bool:
+    """Convert live SVG to vector PDF without passing through a screen raster."""
+    return _convert_svg(src, dst, kind="pdf")
+
+
+def _svg_to_png(src: Path, dst: Path, *, output_width: int | None = None) -> bool:
     """Fallback SVG rasterization at an explicit publication-native pixel width."""
-    import shutil, subprocess
-    from pathlib import Path as _P
-    src, dst = _P(src), _P(dst)
-    width = int(output_width or 2160)
-    with contextlib.suppress(Exception):
-        import cairosvg
-        cairosvg.svg2png(url=str(src), write_to=str(dst), output_width=width)
-        return dst.exists() and dst.stat().st_size > 0
-    for conv in (["rsvg-convert", "-w", str(width), "-o", str(dst), str(src)],
-                 ["inkscape", str(src), "--export-type=png", f"--export-width={width}",
-                  f"--export-filename={dst}"]):
-        if shutil.which(conv[0]):
-            try:
-                subprocess.run(conv, capture_output=True, timeout=120, check=True)
-                if dst.exists() and dst.stat().st_size > 0:
-                    return True
-            except Exception:
-                continue
-    return False
+    return _convert_svg(src, dst, kind="png", width=int(output_width or 2160))
 
 
 def _prepare_publication_artwork(md: str, pkg: "Path", *, profile: str = "DOUBLE_COLUMN") -> tuple[str, dict]:
@@ -1214,12 +1326,14 @@ def _prepare_publication_artwork(md: str, pkg: "Path", *, profile: str = "DOUBLE
         if not source.exists():
             raise FigurePolicyError("FIGURE_ARTWORK_UNAVAILABLE", target)
         suffix = source.suffix.casefold()
+        target_start, target_end = match.span(1)
         if suffix == ".svg":
-            checked.append(validate_publication_artwork(source, profile=profile))
+            vector_receipt = validate_publication_artwork(source, profile=profile)
             vector_rel = target + ".vector.pdf"
             vector_path = pkg / vector_rel
             if _svg_to_pdf(source, vector_path):
-                gated.append(line.replace(target, vector_rel))
+                gated.append(line[:target_start] + f"<{vector_path.resolve()}>" + line[target_end:])
+                checked.append(vector_receipt)
                 vector_preserved += 1
                 continue
             raster_rel = target + ".publication.png"
@@ -1230,12 +1344,12 @@ def _prepare_publication_artwork(md: str, pkg: "Path", *, profile: str = "DOUBLE
                     f"no vector converter or publication-resolution raster fallback for {target}",
                 )
             checked.append(validate_publication_artwork(raster_path, profile=profile))
-            gated.append(line.replace(target, raster_rel))
+            gated.append(line[:target_start] + f"<{raster_path.resolve()}>" + line[target_end:])
             raster_fallbacks += 1
             continue
         if suffix == ".png":
             checked.append(validate_publication_artwork(source, profile=profile))
-            gated.append(line)
+            gated.append(line[:target_start] + f"<{source}>" + line[target_end:])
             continue
         dropped += 1
     return "".join(gated), {
@@ -1251,11 +1365,11 @@ def _prepare_publication_artwork(md: str, pkg: "Path", *, profile: str = "DOUBLE
 def _verify_compiled_pdf_artwork(out_pdf: "Path", quality: dict) -> dict:
     """Fail closed if embedded vector text/fonts or raster effective DPI cannot be verified."""
     import shutil, subprocess
+    from collections import Counter
+
+    artwork = quality.get("artwork_receipts", [])
     vector_expected = quality.get("vector_preserved", 0) > 0
-    raster_expected = any(
-        row.get("artwork_type") == "RASTER_PNG"
-        for row in quality.get("artwork_receipts", [])
-    )
+    rasters = [row for row in artwork if row.get("artwork_type") == "RASTER_PNG"]
     receipt = {"status": "PASS", "vector_fonts": "NOT_APPLICABLE",
                "live_text_probe": "NOT_APPLICABLE", "minimum_embedded_raster_dpi": "NOT_APPLICABLE"}
     if vector_expected:
@@ -1272,16 +1386,16 @@ def _verify_compiled_pdf_artwork(out_pdf: "Path", quality: dict) -> dict:
             )
         extracted = subprocess.run(["pdftotext", str(out_pdf), "-"], capture_output=True,
                                    text=True, timeout=120, check=True).stdout
-        probes = [probe for row in quality.get("artwork_receipts", [])
-                  for probe in row.get("live_text_probes", [])]
-        if probes and not any(probe in extracted for probe in probes):
+        extracted = " ".join(extracted.split())
+        probes = [row["live_text_probes"] for row in artwork if row.get("live_text_probes")]
+        if any(not any(probe in extracted for probe in group) for group in probes):
             raise FigurePolicyError(
                 "FIGURE_EMBED_LIVE_TEXT_NOT_VERIFIED",
-                "no validated artwork text probe survived PDF embedding",
+                "a vector figure has no validated text probe in the compiled PDF",
             )
         receipt["vector_fonts"] = "EMBEDDED"
         receipt["live_text_probe"] = "VERIFIED" if probes else "NO_NONTRIVIAL_PROBE"
-    if raster_expected:
+    if rasters:
         if shutil.which("pdfimages") is None:
             raise FigurePolicyError(
                 "FIGURE_EMBED_RASTER_QA_UNAVAILABLE", "pdfimages is required for embedded-raster DPI QA"
@@ -1289,14 +1403,25 @@ def _verify_compiled_pdf_artwork(out_pdf: "Path", quality: dict) -> dict:
         listing = subprocess.run(["pdfimages", "-list", str(out_pdf)], capture_output=True,
                                  text=True, timeout=120, check=True).stdout.splitlines()[2:]
         dpi = []
+        dimensions = Counter()
         for line in listing:
             parts = line.split()
-            if len(parts) >= 4:
+            if len(parts) >= 16 and parts[2] == "image":
                 try:
-                    dpi.append(min(float(parts[-4]), float(parts[-3])))
+                    width, height = int(parts[3]), int(parts[4])
+                    x_ppi, y_ppi = float(parts[12]), float(parts[13])
                 except ValueError:
                     continue
-        if not dpi or min(dpi) < 300:
+                dimensions[width, height] += 1
+                dpi.append(min(x_ppi, y_ppi))
+        expected = Counter((row["pixel_width"], row["pixel_height"]) for row in rasters
+                           if "pixel_width" in row and "pixel_height" in row)
+        if len(dpi) < len(rasters) or expected - dimensions:
+            raise FigurePolicyError(
+                "FIGURE_EMBED_RASTER_NOT_VERIFIED",
+                "embedded raster count or dimensions differ from the prepared artwork",
+            )
+        if min(dpi) < 300:
             raise FigurePolicyError(
                 "FIGURE_EMBED_EFFECTIVE_DPI_INSUFFICIENT",
                 f"embedded raster minimum is {min(dpi) if dpi else 'unavailable'} dpi; requires 300",
@@ -1305,8 +1430,9 @@ def _verify_compiled_pdf_artwork(out_pdf: "Path", quality: dict) -> dict:
     return receipt
 
 
-#: Files `tools/md_to_pdf.sh` may write for one PDF: the PDF and its three fallback sidecars.
-PDF_ROUTE_SUFFIXES = (".pdf", ".resource_bindings.json", ".render_preflight.json", ".wide_tables_appendix.md")
+#: Compiled PDF, its Markdown render input, and the shell route's fallback sidecars.
+PDF_ROUTE_SUFFIXES = (".pdf", ".render.md", ".resource_bindings.json",
+                      ".render_preflight.json", ".wide_tables_appendix.md")
 
 
 def pdf_route_outputs(out_pdf: "Path") -> list:
@@ -1334,16 +1460,10 @@ def _render_compiled_pdf(md: str, out_pdf: "Path", pkg: "Path", replace: bool = 
       (2) md_to_pdf.sh is run with cwd = package dir so the report's relative image paths
           (gold_figures/…, locus_maps/…) resolve for xelatex.
     A PDF-derived screenshot is never a source-artwork substitute."""
-    import os, shutil, subprocess
     pkg = Path(pkg)
     script = Path(__file__).resolve().parents[1] / "tools" / "md_to_pdf.sh"
     if not script.exists():
         return {"status": "SKIPPED_NO_RENDERER", "path": None, "detail": f"{script} absent"}
-    try:
-        gated_md, quality = _prepare_publication_artwork(md, pkg, profile="DOUBLE_COLUMN")
-    except FigurePolicyError as exc:
-        return {"status": "FIGURE_QUALITY_REFUSED", "path": None,
-                "code": exc.code, "detail": exc.detail}
     existing = [p for p in pdf_route_outputs(out_pdf) if p.exists() or p.is_symlink()]
     if existing and not replace:
         return {"status": "OUTPUT_EXISTS", "path": None,
@@ -1353,12 +1473,13 @@ def _render_compiled_pdf(md: str, out_pdf: "Path", pkg: "Path", replace: bool = 
         return {"status": "OUTPUT_NOT_REPLACEABLE", "path": None,
                 "detail": "a symlink or folder sits at a PDF output name: "
                           + ", ".join(str(p) for p in existing if p.is_symlink() or not p.is_file())}
+    try:
+        gated_md, quality = _prepare_publication_artwork(md, pkg, profile="DOUBLE_COLUMN")
+    except FigurePolicyError as exc:
+        return {"status": "FIGURE_QUALITY_REFUSED", "path": None,
+                "code": exc.code, "detail": exc.detail}
     import tempfile as _tempfile
     aside = None
-    if existing:
-        aside = Path(_tempfile.mkdtemp(prefix=f".{out_pdf.stem}.previous.", dir=str(out_pdf.parent)))
-        for p in existing:
-            p.rename(aside / p.name)
 
     def _restore():
         if aside is not None:
@@ -1375,17 +1496,32 @@ def _render_compiled_pdf(md: str, out_pdf: "Path", pkg: "Path", replace: bool = 
                 p.unlink()
             aside.rmdir()
 
+    if existing:
+        try:
+            aside = Path(_tempfile.mkdtemp(prefix=f".{out_pdf.stem}.previous.", dir=str(out_pdf.parent)))
+            for p in existing:
+                p.rename(aside / p.name)
+        except OSError as exc:
+            try:
+                _restore()
+            except OSError as rollback_error:
+                return {"status": "ERROR", "path": None,
+                        "detail": f"{exc}; recovery files retained in {aside}: {rollback_error}"}
+            return {"status": "ERROR", "path": None, "detail": str(exc)}
+
     res = _run_pdf_route(gated_md, quality, out_pdf, pkg, script)
     if res["status"] == "WRITTEN":
         _discard()
     else:
         # The new attempt failed. The earlier files were moved aside, so anything now at those
         # names was written by this attempt: remove it, then put the earlier set back.
-        if aside is not None:
+        if aside is not None and res["status"] != "OUTPUT_EXISTS":
             for p in pdf_route_outputs(out_pdf):
                 if p.is_file() and not p.is_symlink():
                     p.unlink()
         _restore()
+        if aside is not None and aside.is_dir():
+            res["detail"] = f"{res.get('detail', '')}; earlier files retained in {aside}"
     return res
 
 
@@ -1394,8 +1530,17 @@ def _run_pdf_route(gated_md: str, quality: dict, out_pdf: "Path", pkg: "Path", s
     import os
     import subprocess
     render_md = out_pdf.with_suffix(".render.md")
-    render_md.write_text(gated_md, encoding="utf-8")
-    try:  # cwd=pkg so relative figure paths (gold_figures/…, locus_maps/…) resolve
+    try:
+        stream = render_md.open("x", encoding="utf-8")
+    except FileExistsError:
+        return {"status": "OUTPUT_EXISTS", "path": None,
+                "detail": f"render input appeared before rendering: {render_md}"}
+    except OSError as exc:
+        return {"status": "ERROR", "path": None, "detail": str(exc)}
+    try:
+        with stream:
+            stream.write(gated_md)
+        # cwd=pkg so relative figure paths (gold_figures/…, locus_maps/…) resolve
         # cwd=pkg changes the working dir, so relative render_md/out_pdf would not resolve
         # inside the script (this was the RENDER_FAILED / FileNotFoundError on *.render.md).
         r = subprocess.run(["bash", str(script), str(render_md.resolve()), str(out_pdf.resolve()), "boss"],
@@ -1461,8 +1606,8 @@ def compile_report_command(args) -> int:
     out = output_file(pkg, "compile-report", f"{strain}_compiled_report.md", getattr(args, "out", None))
     # All sidecar/PDF paths are admitted too; an old symlink cannot redirect a
     # secondary artifact into the original sealed tree.
-    for suffix in (".pdf", ".render.md", ".source_receipt.json", ".wide_tables_appendix.md", ".render_preflight.json"):
-        output_file(pkg, "compile-report", out.with_suffix(suffix).name, out.with_suffix(suffix))
+    for sidecar in [*pdf_route_outputs(out.with_suffix(".pdf")), out.with_suffix(".source_receipt.json")]:
+        output_file(pkg, "compile-report", sidecar.name, sidecar)
     binding = package_binding(pkg)
     out.parent.mkdir(parents=True, exist_ok=True)
     # A unique persistent view avoids replacing assets used by an earlier report

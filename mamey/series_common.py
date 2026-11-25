@@ -230,7 +230,7 @@ def strain_set(pkg: str) -> str:
     label = strain_of(pkg)
     path = pkg.replace(os.sep, "/").lower()
     if re.search(r"SID[-_ ]?\d", label) or re.match(r"SID", label) or "/sid" in path:
-        return "SID"  # e.g. 'Streptomyces_sp_SID5914' -> 'S. sp SID5914', or a 'SID-####' id
+        return "SID"  # e.g. 'Streptomyces_sp_SID<digits>' -> 'S. sp SID<digits>', or a 'SID-####' id
     if label.startswith("AS"):
         return "AS"
     if "type strain" in path or ". " in label:  # 'A. species strain'

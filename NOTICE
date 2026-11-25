@@ -1,12 +1,13 @@
 Sapote-Mamey — third-party notices
 ==================================
 
-The Sapote-Mamey code is under the MIT license (LICENSE) and the documentation
-under CC BY 4.0 (LICENSE-DOCS.txt). The bundle also carries the third-party code
-and public data below. Each entry gives its source and license so you can cite it.
+Sapote-Mamey's own code is under the MIT license (LICENSE). See LICENSE-DOCS.txt
+for the documentation files and patterns covered by CC BY 4.0. The entries below
+identify bundled third-party code and public data.
 
 1. MIBiG record BGC0000055 — tests/fixtures/task40_F001_public.gbk to task40_F009_public.gbk
-   Nine test inputs derived from the MIBiG GenBank record BGC0000055
+   Nine test files contain byte-identical copies of a fixture derived from
+   the MIBiG GenBank record BGC0000055
    (Saccharopolyspora erythraea NRRL 2338). MIBiG data are released under
    CC BY 4.0, which requires attribution. Cite MIBiG 4.0: Nucleic Acids Research,
    doi:10.1093/nar/gkae1115. https://mibig.secondarymetabolites.org
@@ -20,17 +21,18 @@ and public data below. Each entry gives its source and license so you can cite i
      antiSMASH regions for Saccharothrix sp. ALI-22-I, accession MTQP00000000.1.
    - mamey/data/phylo_seeds/*.faa: five housekeeping proteins (atpD, gyrB, recA,
      rpoB, trpB) from Kitasatospora setae KM-6054, used as BLASTp bait.
-   NCBI places no restrictions on the use or redistribution of GenBank data.
+   See the GenBank record and the source notices for any associated material.
 
 3. ijson 3.5.0 — mamey/_vendor/ijson/
-   Pure-Python fallback for streaming large antiSMASH JSON files, used only when the
-   ijson package is not installed. Copyright (c) 2010, Ivan Sagalaev. BSD 3-Clause;
-   the license text is in mamey/_vendor/ijson/LICENSE.txt.
+   Vendored source for the fallback JSON reader. The BSD 3-Clause ijson notice
+   and separate YAJL notice are in mamey/_vendor/ijson/LICENSE.txt. See
+   docs/THIRD_PARTY_LICENSES.md for the installation and runtime distinctions.
    https://github.com/ICRAR/ijson
 
 4. Build wheels — wheels/ (setuptools, wheel, packaging)
-   Unmodified PyPI wheels that let an offline editable install succeed. Licenses,
-   sources and SHA-256 values are in wheels/WHEELS_MANIFEST.md.
+   These three wheels supply build dependencies. A fresh offline install also
+   needs the compatible runtime wheels and any requested extras. Licenses, sources
+   and SHA-256 values are in wheels/WHEELS_MANIFEST.md.
 
 5. Pfam accession lists — bundle_support/scanner_pfam_35_accessions.txt and
    bundle_support/scanner_pfam_148_accessions.txt
@@ -38,8 +40,8 @@ and public data below. Each entry gives its source and license so you can cite i
    Pfam-A to build the scanner (docs/reference/SCANNER_PFAM_MANIFEST.md). Pfam is
    released under CC0 by EMBL-EBI / InterPro. https://www.ebi.ac.uk/interpro/
 
-The other fixtures (smoke_antismash_small.zip, domain_level_minimal_antismash.zip
-and the files named synthetic_*) are synthetic and hold no third-party data.
+The examples/test_data/smoke_antismash_small.zip and
+tests/fixtures/domain_level_minimal_antismash.zip inputs are synthetic, as are
+the files named synthetic_*.
 
-Nothing here is under a copyleft or share-alike license. The MIBiG data need
-attribution under CC BY 4.0; nothing else needs a fee or permission to redistribute.
+Keep the component notices and source attributions with the material they cover.

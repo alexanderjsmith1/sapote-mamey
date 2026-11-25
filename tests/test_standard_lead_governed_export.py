@@ -1,5 +1,6 @@
 """Standard lead figures use the native governed theme/export pair."""
 import csv
+import hashlib
 import json
 from types import SimpleNamespace
 import pytest
@@ -36,7 +37,15 @@ def test_native_governed_pair_preserves_identity_scores_and_global_style(tmp_pat
     assert all([label.replace("\n", "") for label in v["labels"]] == [identity] for v in observed)
     palette = figure_theme.resolve_palette()
     assert [v["color"] for v in observed] == [to_rgba(palette["navy"]), to_rgba(palette["teal"])]
+    with (out / "figure_manifest.csv").open(newline="") as stream:
+        records = {row["filename"]: row for row in csv.DictReader(stream)}
+    source = package / "software-fixture_4_triage_board.csv"
+    source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
     for stem in ["top_antibacterial_leads", "top_antifungal_leads"]:
+        row = records[stem + ".png"]
+        assert row["source_table_sha256"] == source_hash
+        assert row["png_sha256"] == hashlib.sha256((out / (stem + ".png")).read_bytes()).hexdigest()
+        assert row["svg_sha256"] == hashlib.sha256((out / (stem + ".svg")).read_bytes()).hexdigest()
         with Image.open(out / (stem+".png")) as image:
             assert image.info["Software"] == "Sapote-Mamey governed figure theme"
         svg = (out / (stem+".svg")).read_text()

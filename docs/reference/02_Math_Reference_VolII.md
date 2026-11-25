@@ -2,7 +2,7 @@
 
 ### Engine subsystems: triggers, architecture, KCB/RiQ, compound class, rescue, and enrichment
 
-**Version of record:** Mamey engine v1.9.181 · bundle v9.7.465
+**Version of record:** Mamey engine v1.9.182 · bundle v9.7.466
 **Companion to:** *The Mathematics of Sapote-Mamey* (Volume I: core counting, assembly tiers, AB/AF/novelty scoring, lead tiers, guards, RG-GMCI, completeness) and *The Plumbing Reference* (CLI, workbook, figures, packaging).
 **Status:** Methods reference for maintainers and method reviewers. Sections 2.13 and 5 are checked against engine 1.9.180. Other sections describe the engine as compiled earlier; see [current-source scope](06_CURRENT_SOURCE_SCOPE.md) before relying on a threshold. Code identifiers are locators, not proof of current wiring or scientific validity.
 

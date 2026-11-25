@@ -8,9 +8,26 @@ import os
 import sys
 import contextlib
 
+import pytest
+
 import mamey.antismash_input as ai
 import mamey.render_safe as rs
 import mamey.pair_scan_caps as psc
+
+
+@contextlib.contextmanager
+def _default_limit_environment():
+    with pytest.MonkeyPatch.context() as env:
+        for key in ("MAMEY_ANTISMASH_MAX_MAJOR", "MAMEY_MAX_PAIR_SCAN_ITEMS",
+                    "MAMEY_SUBPROCESS_TIMEOUT_SEC"):
+            env.delenv(key, raising=False)
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _isolated_limit_environment():
+    with _default_limit_environment():
+        yield
 
 
 def _stderr():
@@ -122,7 +139,8 @@ if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     passed = 0
     for fn in fns:
-        fn()
+        with _default_limit_environment():
+            fn()
         print(f"PASS {fn.__name__}")
         passed += 1
     print(f"\n{passed}/{len(fns)} passed")

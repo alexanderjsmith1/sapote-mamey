@@ -5,13 +5,10 @@ caption(workflow, versions=..., params=..., result=..., extra=...) composes
 reader-facing method/reading text. It does not verify execution provenance or
 filter caller text. Check the final caption with caption_guard.check_caption.
 operator_notes(workflow) returns internal interpretation/provenance reminders;
+The standalone command prints a template with no local tool version probes.
 CLAIM_SAFETY remains available for compatibility and is never auto-appended.
 """
-import os as _os, sys as _sys  # v9.7.407: resolve the tools-local emitter from any cwd
-_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-from _console import emit  # noqa: E402
-import os, re, shutil, subprocess
-import os, sys
+import os, re, shutil, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # bundle root for `import mamey` (v9.7.367 A10)
 from mamey.workspace_root import workspace_root
 
@@ -168,9 +165,11 @@ def caption(workflow, versions=None, params=None, result=None, extra=None):
 
 
 if __name__ == "__main__":
-    import sys, json
     wf = sys.argv[1] if len(sys.argv) > 1 else "phylo_placement"
-    known = wf in WORKFLOWS
-    emit(caption(wf, versions=detect_versions()) if known else
-         f"Usage: python tools/figure_methods.py [WORKFLOW]  (default phylo_placement)\nWorkflows: {', '.join(sorted(WORKFLOWS))}")
-    sys.exit(0 if known or wf in ("-h", "--help") else 2)
+    if wf in WORKFLOWS:
+        sys.stdout.write("Template draft. Confirm the tools, versions and parameters against the saved run.\n\n"
+                         + caption(wf) + "\n")
+        sys.exit(0)
+    sys.stdout.write("Usage: python tools/figure_methods.py [WORKFLOW]  (default phylo_placement)\n"
+                     f"Workflows: {', '.join(sorted(WORKFLOWS))}\n")
+    sys.exit(0 if wf in ("-h", "--help") else 2)

@@ -5,9 +5,18 @@ Fix: join only runs that do not overlap (gap >= -0.25 pt). Synthetic PDFs only."
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("mtc", ROOT / "tools" / "_min_text_check.py"); mtc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mtc)
+
+
+@pytest.fixture
+def _plot_style():
+    import matplotlib
+    with matplotlib.rc_context():
+        yield
 
 
 def _page(tmp_path, name, second_x):
@@ -19,13 +28,13 @@ def _page(tmp_path, name, second_x):
     p = tmp_path / name; fig.savefig(p); plt.close(fig); return p
 
 
-def test_labels_running_into_each_other_on_one_baseline_are_reported(tmp_path):
+def test_labels_running_into_each_other_on_one_baseline_are_reported(tmp_path, _plot_style):
     p = _page(tmp_path, "touching.pdf", 2.94)   # the left label ends at 2.97 in (8 pt Arial): ~2 pt overlap, under the old 0.5 em window
     hits = mtc.pdf_text_overlaps(p)
     assert hits and "SYN-01" in hits[0] and "SYN-02" in hits[0]
 
 
-def test_separate_labels_with_clear_space_are_not_reported(tmp_path):
+def test_separate_labels_with_clear_space_are_not_reported(tmp_path, _plot_style):
     p = _page(tmp_path, "clear.pdf", 4.2)
     assert mtc.pdf_text_overlaps(p) == []
 

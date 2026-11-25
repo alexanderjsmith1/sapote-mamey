@@ -39,14 +39,14 @@ def test_readable_intake_json_records_nothing(tmp_path):
     assert not [e for e in events if e.get("site", "").startswith("modeb_template_emitter.antismash_profile")]
 
 
-def test_render_qc_relative_paths_unchanged(tmp_path):
+def test_render_qc_relative_paths_unchanged(tmp_path, monkeypatch):
     import importlib.util
     import sys
     root = Path(__file__).resolve().parents[1]
-    sys.path.insert(0, str(root / "tools"))
+    monkeypatch.syspath_prepend(str(root / "tools"))
     spec = importlib.util.spec_from_file_location("figure_render_qc", root / "tools" / "figure_render_qc.py")
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["figure_render_qc"] = mod
+    monkeypatch.setitem(sys.modules, "figure_render_qc", mod)
     spec.loader.exec_module(mod)
     inside = tmp_path / "figs" / "a" / "F1.png"
     inside.parent.mkdir(parents=True)

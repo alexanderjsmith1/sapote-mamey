@@ -12,7 +12,7 @@ import json
 import re  # v9.7.335: gold_completeness now parses BGC ids out of card filenames
 from pathlib import Path
 from .recovery_status import package_status_receipt, write_package_status_receipt
-from . import exclusion_gate  # AMBER_EXCLUSION_HARDENING (.353): governed-output leak gate
+from . import exclusion_gate  # Governed exclusions (.353): governed-output leak gate
 from .bioactivity_metadata import BioactivityMetadataError, normalize_bioactivity
 
 REQUIRED_SUFFIXES = [
@@ -690,6 +690,15 @@ def validate_package(package_dir: str | Path, gold_aware: bool = True,
             mode = mdata.get("mode")
             locked_ids = [b.get("bgc_id") for b in mdata.get("bgcs", [])]
             result["manifest_parse"] = "PASS"
+            # 9.7.466: a manifest that parses but lacks its core fields switched gates off instead of failing:
+            # no strain_id made identity binding NOT_EVALUABLE, and no mode skipped the gold and depth-floor
+            # block. manifest.json is outside the checksum set, so {} validated as a good package. Require them.
+            _required_missing = [key for key, present in (
+                ("strain_id", isinstance(mdata.get("strain_id"), str) and bool(mdata.get("strain_id"))),
+                ("mode", isinstance(mdata.get("mode"), str) and bool(mdata.get("mode"))),
+                ("bgcs", isinstance(mdata.get("bgcs"), list)),
+            ) if not present]
+            result["manifest_required_fields"] = _required_missing or "PASS"
             try:
                 normalized = normalize_bioactivity(mdata.get("bioactivity"))
                 result["bioactivity_metadata_gate"] = "PASS"
@@ -722,7 +731,7 @@ def validate_package(package_dir: str | Path, gold_aware: bool = True,
     except Exception as _ib_exc:  # fail closed: an unverifiable binding is a FAIL
         result["identity_binding"] = f"ERROR: {_ib_exc}"
 
-    # ── AMBER_EXCLUSION_HARDENING (.353): governed-output exclusion gate ────────
+    # ── Governed exclusions (.353): governed-output exclusion gate ────────
     # SSOT: OFFICIAL_DATA/exclusions.json -> exclusions.governed_excluded() = {AS-XXX}.
     # (1) A sealed GOVERNED package must not BE a hard-excluded strain's package.
     # (2) Any master workbook bundled into the package (a cross-strain governed
@@ -1010,6 +1019,8 @@ def validate_package(package_dir: str | Path, gold_aware: bool = True,
     _cs_blocks, result["claim_safety_status"] = claim_safety_status_blocks(root)  # v9.7.409 B1
     if manifest_unreadable:
         result["status"] = "FAIL"
+    elif result.get("manifest_required_fields", "PASS") != "PASS":
+        result["status"] = "FAIL"   # 9.7.466: a manifest without strain_id, mode or bgcs cannot certify a package
     elif result["file_presence"] == "FAIL":
         result["status"] = "FAIL"
     elif str(result.get("identity_binding", "PASS")).startswith(("FAIL", "ERROR")):
@@ -1021,7 +1032,7 @@ def validate_package(package_dir: str | Path, gold_aware: bool = True,
     elif result.get("reporting_v2_gate") == "FAIL":
         result["status"] = "FAIL"
     elif result.get("exclusion_gate", "PASS") != "PASS":
-        # AMBER_EXCLUSION_HARDENING (.353): a hard-excluded strain reached a governed output.
+        # Governed exclusions (.353): a hard-excluded strain reached a governed output.
         result["status"] = "FAIL"
     elif _cs_blocks:
         # v9.7.409 B1: the seal-time claim-safety gate wrote FAIL; surface it, do not hide it.
@@ -1092,6 +1103,11 @@ def validate_package(package_dir: str | Path, gold_aware: bool = True,
     except Exception as _mb_exc:  # fail closed
         result["manifest_provenance_binding"] = f"ERROR: {_mb_exc}"
         result["status"] = "FAIL"
+    # 9.7.466: bioactivity metadata the admission rules reject (example-only, unknown schema, a malformed
+    # object) was recorded in bioactivity_metadata_gate and never read, so the package still validated as
+    # complete. Typed absence (NOT_SUPPLIED) passes the gate and is unaffected.
+    if result.get("bioactivity_metadata_gate", "PASS") != "PASS":
+        result["status"] = "FAIL"
 
     status_receipt = package_status_receipt(root, manifest=mdata if 'mdata' in locals() else {}, validator_status=result.get("status"))
     result["package_status"] = status_receipt["package_status"]
@@ -1146,29 +1162,50 @@ def _is_pending(value) -> bool:
 _BGC_ID_FORMAT = re.compile(r"BGC\d{3,}")
 
 
-def _inventory_bgc_ids(workbook_path: Path) -> set[str] | None:
-    """BGC_IDs from the package inventory beside the workbook, or None when there is none.
+def validate_package_workbook(package_dir: str | Path, *, require_workbook: bool = False) -> dict:
+    """Check the single workbook selected from a package, or report its availability."""
+    candidates = sorted(Path(package_dir).glob("*_5_workbook.xlsx"))
+    if not candidates:
+        if require_workbook:
+            return {"status": "FAIL_WORKBOOK_MISSING", "reason": "--workbook-strict: no *_5_workbook.xlsx found"}
+        return {"status": "SKIP", "reason": "no *_5_workbook.xlsx found"}
+    if len(candidates) > 1:
+        return {
+            "status": "FAIL_WORKBOOK_AMBIGUOUS",
+            "reason": f"{len(candidates)} *_5_workbook.xlsx files match; keep exactly one",
+            "candidates": [p.name for p in candidates],
+        }
+    return validate_workbook_content(candidates[0])
 
-    The inventory CSV is the package's own BGC roster, so it is the authority for what a real
-    BGC ID is. Exactly one ``*_2_inventory.csv`` must sit beside the workbook; with none or
-    several, the caller falls back to the ID format check and says so.
-    """
-    import csv
+
+def _inventory_bgc_ids(workbook_path: Path) -> tuple[set[str] | None, dict[str, str]]:
+    """Read the sibling inventory roster and identify the exact bytes used."""
+    import hashlib
+    import io
+
     candidates = sorted(workbook_path.parent.glob("*_2_inventory.csv"))
+    if not candidates:
+        return None, {"state": "MISSING"}
     if len(candidates) != 1:
-        return None
+        return None, {"state": "AMBIGUOUS"}
+    inventory = candidates[0]
+    binding = {"file": inventory.name}
     try:
-        # utf-8-sig: Excel saves CSV with a byte-order mark, which would otherwise hide BGC_ID.
-        with candidates[0].open(newline="", encoding="utf-8-sig") as handle:
-            reader = csv.DictReader(handle)
-            column = next((c for c in (reader.fieldnames or []) if c in ("BGC_ID", "bgc_id")), None)
-            if column is None:
-                return None
-            ids = {str(row.get(column) or "").strip() for row in reader}
-    except (OSError, UnicodeDecodeError, csv.Error):
-        return None
+        data = inventory.read_bytes()
+        binding["sha256"] = hashlib.sha256(data).hexdigest()
+        reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
+        columns = [name for name in (reader.fieldnames or []) if name in {"BGC_ID", "bgc_id"}]
+        if len(columns) != 1:
+            return None, {**binding, "state": "ID_COLUMN_UNRESOLVED"}
+        ids = set()
+        for row in reader:
+            if None in row or None in row.values():
+                return None, {**binding, "state": "ROW_SHAPE_INVALID"}
+            ids.add(row[columns[0]].strip())
+    except (OSError, UnicodeError, csv.Error):
+        return None, {**binding, "state": "UNREADABLE"}
     ids.discard("")
-    return ids or None
+    return ids, {**binding, "state": "LOADED" if ids else "EMPTY"}
 
 
 def validate_workbook_content(workbook_path: str | Path,
@@ -1177,8 +1214,9 @@ def validate_workbook_content(workbook_path: str | Path,
 
     A primary-key cell counts as a real row only when it is a BGC ID of this package: a member
     of ``known_bgc_ids``, or, when that is not given, of the ``*_2_inventory.csv`` beside the
-    workbook. With no inventory to read, the cell must at least have the ``BGC<digits>`` form,
-    and the result says ``bgc_id_authority: FORMAT_ONLY``.
+    workbook. An explicitly supplied empty set or an empty inventory admits no IDs. If inventory
+    authority is unavailable, the check accepts the ``BGC<digits>`` form and reports
+    ``bgc_id_authority: FORMAT_ONLY`` alongside the inventory resolution state.
 
     Per-sheet status:
       PASS            — sheet present, at least one real primary-key row, none unrecognized
@@ -1206,12 +1244,15 @@ def validate_workbook_content(workbook_path: str | Path,
     path = Path(workbook_path)
     sheet_results: dict[str, dict] = {}
     if known_bgc_ids is None:
-        known_bgc_ids = _inventory_bgc_ids(path)
-    authority = "PACKAGE_INVENTORY" if known_bgc_ids else "FORMAT_ONLY"
+        known_bgc_ids, inventory_binding = _inventory_bgc_ids(path)
+        authority = "PACKAGE_INVENTORY" if known_bgc_ids is not None else "FORMAT_ONLY"
+    else:
+        inventory_binding = {"state": "CALLER_SUPPLIED"}
+        authority = "CALLER_SUPPLIED"
 
     def _is_real_bgc_id(value) -> bool:
         text = str(value).strip()
-        if known_bgc_ids:
+        if known_bgc_ids is not None:
             return text in known_bgc_ids
         return bool(_BGC_ID_FORMAT.fullmatch(text))
 
@@ -1299,7 +1340,7 @@ def validate_workbook_content(workbook_path: str | Path,
 
     overall = "PASS" if all(v["status"] == "PASS" for v in sheet_results.values()) else "FAIL"
     return {"status": overall, "sheets": sheet_results, "path": str(path),
-            "bgc_id_authority": authority}
+            "bgc_id_authority": authority, "inventory_binding": inventory_binding}
 
 
 def _checksum_reciprocal_exempt(rel: str) -> bool:

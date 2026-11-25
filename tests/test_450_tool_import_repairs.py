@@ -29,7 +29,8 @@ EXPORT = ROOT / "tools" / "cohort_tailoring" / "export_evidence_index.py"
 WORKBOOK_AST = 'eaa8d5c53baf5cd26c00291c0907588fd39700aee4cd5818744e1fc63b6b0cf7'
 HELPERS_AST = 'df97659038375d67f475b0c0f5c55b8ebacd36de052367fc2f05d88b872eac02'
 CLI_AST = '10159d88ecc66244ddcdd1ae5198f9f98d032a7a57107922cf16854a3b0c36ff'
-PLOT_AST = '8438399a8e1503493b8de8d3e7dc7229053d0a095734f2472ae1ec0f69821625'  # Missing strain/class combinations are masked; see test_465_plot_examples_unreported.py.
+PLOT_AST = 'a610bbbbbd791d9a8bdef95bbb87ab6deca79a7f4e37656bc15dd71e67caebc3'  # Plot body from the matplotlib import on; inputs are checked first by _load_plot_data.
+LOADER_AST = 'dc10e7a6dc838ebfee44e059fe6f108949f2f5f58f2b68d95e7c48b3d2d2b6ae'  # tools/plot_examples.py::_load_plot_data (input preflight).
 EXPORT_AST = '5e0312ac13dc2bcc066cf040b28901e27ebe8f8b4fe233f9a73985485fc52d30'
 
 
@@ -53,6 +54,11 @@ def _digest(nodes):
     tree = ast.Module(body=nodes, type_ignores=[])
     raw = json.dumps(_canonical_ast(tree), sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(raw).hexdigest()
+
+
+def _matplotlib_index(main):
+    return next(i for i, node in enumerate(main.body) if isinstance(node, ast.Import)
+                and any(alias.name == "matplotlib" for alias in node.names))
 
 
 def _tree_and_main(path):
@@ -194,9 +200,11 @@ def test_workbook_success_wrapper_restores_cwd_and_uses_caller_relative_output(t
 
 def test_original_plot_body_and_export_function_are_mechanically_preserved():
     tree, main = _tree_and_main(PLOT)
-    assert [type(node).__name__ for node in tree.body] == ["Expr", "FunctionDef", "FunctionDef", "If"]
-    load_index = next(i for i, node in enumerate(main.body) if isinstance(node, ast.FunctionDef) and node.name == "load")
-    assert _digest(main.body[load_index:-1]) == PLOT_AST
+    assert [type(node).__name__ for node in tree.body] == ["Expr", "FunctionDef", "FunctionDef", "FunctionDef", "If"]
+    loader = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_load_plot_data")
+    assert _digest([loader]) == LOADER_AST
+    plot_index = _matplotlib_index(main)
+    assert _digest(main.body[plot_index:-1]) == PLOT_AST
     assert isinstance(main.body[-1], ast.Return) and main.body[-1].value.value == 0
     export_tree = ast.parse(EXPORT.read_text(encoding="utf-8"))
     export = next(node for node in export_tree.body if isinstance(node, ast.FunctionDef) and node.name == "export")
@@ -211,9 +219,10 @@ def test_original_plot_body_and_export_function_are_mechanically_preserved():
 ])
 def test_plot_wrapper_retains_legacy_positional_default_with_fake_dependencies(monkeypatch, argv, host_args, expected):
     tree, main = _tree_and_main(PLOT)
-    load_index = next(i for i, node in enumerate(main.body) if isinstance(node, ast.FunctionDef) and node.name == "load")
-    assert _digest(main.body[load_index:-1]) == PLOT_AST
-    main.body[load_index:] = ast.parse("return d").body  # input-selection seam; no figures are rendered.
+    assert _digest(main.body[_matplotlib_index(main):-1]) == PLOT_AST
+    seam = next(i for i, node in enumerate(main.body) if isinstance(node, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == "names" for t in node.targets))
+    main.body[seam:] = ast.parse("return d").body  # input-selection seam; no inputs are read and no figures are rendered.
     ast.fix_missing_locations(tree)
     namespace = _namespace(PLOT, tree)
     backend_calls = []
@@ -227,7 +236,7 @@ def test_plot_wrapper_retains_legacy_positional_default_with_fake_dependencies(m
     monkeypatch.setattr(sys, "argv", host_args)
     monkeypatch.setattr(sys, "path", list(sys.path))
     assert namespace["main"](argv) == expected
-    assert backend_calls == ["Agg"]
+    assert backend_calls == []  # matplotlib is loaded only after the input tables pass their checks
 
 
 def test_exporter_package_import_in_clean_stdlib_child(tmp_path):

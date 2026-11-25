@@ -132,6 +132,25 @@ search, the schedule and the first 20 queue entries. To run for real, replace
 `<package>/blastp_online/_autoharness_state.json`, so a rerun resumes. It
 refuses to resume under a different strain or channel.
 
+## Pace requests to NCBI
+
+NCBI asks each user for about one request every 10 seconds. A submission, a status check and
+a result download each count. The BLAST service answers "Temporarily unavailable" to a user who
+sends more, and that can last for days.
+
+- Each submission returns `RTOE`, NCBI's estimate of when the search will finish. The RID runner
+  (`tools/blastp_crawl/nr_rid_runner.py`) makes its first status check only after `RTOE` has passed
+  (at least 60 s, at most 8 h). Full nr searches often have an `RTOE` of several hours.
+- Every RID in flight is checked again and again until it returns. The status-check load is set by the
+  number of runners times the RIDs each keeps in flight (`--max-inflight`). Raise one only when the
+  other is small.
+- The runner spaces its own status checks by 10 s times the number of runners live on the machine
+  (`RID_STATUS_GAP_FLEET` sets the 10 s), so a restart does not check every resumed RID at once.
+- Each runner logs `RATE last hour: N NCBI requests`. Add the lines of all live runners. More than
+  360 requests an hour in total is over NCBI's rate.
+- A reply of "Temporarily unavailable" means stop adding load. Stop or slow runners, and wait until the
+  service answers before you start more.
+
 ## EBI fallback: blastp-ebi
 
 Use EMBL-EBI when NCBI is unreachable. EBI searches UniProt databases, not nr
@@ -280,14 +299,14 @@ changed measurement under an old key does not correct the earlier row.
 python mamey_run.py blastp-status --package $HOME/mamey-work/EXAMPLE/package
 ```
 
-It prints one line per cluster, such as `BGC001  channels=nr  genes=12`. The
-command reads only the package's `blastp_online/` folder. A line ending
-`DISARMED -> ClusterBlast fallback`, or the message `(no blastp_online overlays present ...)`,
-means no overlay rows were found there. It does not check that ClusterBlast evidence
-exists or that any later step used it; read "fallback" as "no BLASTp overlay found".
-Both cases exit 0. A `--package` path that is not a package folder with `manifest.json`
-is refused with `BLASTP_STATUS_PACKAGE_NOT_FOUND` and a nonzero exit; it is never
-reported as an empty overlay.
+It prints one line per cluster with a stored overlay file. The `genes` field counts
+stored rows. The command reads the package's `blastp_online/` folder. **No BLASTp
+overlay found (not assessed)** reports absent overlay records. Check other
+evidence channels separately.
+
+A missing package folder or manifest returns `BLASTP_STATUS_PACKAGE_NOT_FOUND`.
+An unreadable or obstructed overlay returns `BLASTP_OVERLAY_READ_HOLD`. Both
+refusals exit 2. A successful inventory, including an absent overlay, exits 0.
 
 ## Check protein bindings
 

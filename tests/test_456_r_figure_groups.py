@@ -2,6 +2,10 @@
 import importlib.util
 import re
 import stat
+import shutil
+import subprocess
+
+import pytest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,13 +49,13 @@ def _fake_rscript(tmp_path, missing=()):
 
 def test_doctor_reports_each_group_ready(tmp_path):
     report = optional_r.r_group_report(_fake_rscript(tmp_path))
-    assert len(report) == len(optional_r.R_FIGURE_GROUPS) and all(ok for ok, _ in report)
+    assert len(report) == len(optional_r.R_FIGURE_GROUPS) and all(ok and "rendering unverified" in line for ok, line in report)
 
 
 def test_doctor_names_the_missing_packages_and_the_fix(tmp_path):
     report = dict((line.split()[1], (ok, line)) for ok, line in optional_r.r_group_report(_fake_rscript(tmp_path, {"ggtree", "treeio"})))
     ok, line = report["trees"]
-    assert not ok and "ggtree, treeio" in line and "tree figures unavailable" in line and "--require trees" in line
+    assert not ok and "ggtree, treeio" in line and "check the selected renderer" in line and "--require trees" in line
     assert report["core"][0] and report["bioassay"][0]
 
 
@@ -75,3 +79,25 @@ def test_prerequisites_name_every_group_and_package():
     for group, pkgs in optional_r.R_FIGURE_GROUPS.items():
         row = next(l for l in section.splitlines() if l.startswith(f"| `{group}` |"))
         assert all(f"`{p}`" in row for p in pkgs), group
+
+
+
+@pytest.mark.parametrize("args, error", [
+    (["--require"], "needs a group list"),
+    (["--require", "--check"], "needs a group list"),
+    (["--require", "all,typo"], "unknown group"),
+    (["--require", "trees,"], "without empty groups"),
+    (["--chek"], "unknown option"),
+    (["--check"], "duplicate option"),
+])
+def test_invalid_installer_options_fail_before_package_checks(args, error):
+    rscript = shutil.which("Rscript")
+    if not rscript:
+        pytest.skip("Rscript is unavailable")
+    result = subprocess.run(
+        [rscript, "--vanilla", str(INSTALLER), "--check", *args],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 1
+    assert error in result.stderr
+    assert not result.stdout

@@ -44,7 +44,11 @@ def built(tmp_path):
 
 def page_data(text, name):
     m = re.search(rf"const {name} = (.*?);\n", text)
-    return json.loads(m.group(1).replace("<\\/", "</"))
+    value = m.group(1).replace("<\\/", "</")
+    if name == "F" and value.startswith("Object.assign(Object.create(null), JSON.parse("):
+        value = value[len("Object.assign(Object.create(null), JSON.parse("):-2]
+        return json.loads(json.loads(value))
+    return json.loads(value)
 
 
 def test_page_holds_multi_strain_biosynthetic_groups_and_all_families(built):

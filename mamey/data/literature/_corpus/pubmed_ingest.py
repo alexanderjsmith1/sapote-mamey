@@ -7,7 +7,7 @@ per unique PMID, deduped across files, and writes:
                                plain table + LIKE if the SQLite build lacks FTS5)
   - _manifest.json            (per-PDF entry counts, total unique PMIDs, query tags)
 
-Reusable: drop more PDFs in the input folder and re-run — dedup by PMID merges cleanly.
+To include more PDFs, rebuild the corpus from all selected inputs into a new output folder.
 Offline, stdlib + pypdf only. No email / personal id. Abstracts are literature CONTEXT (class-level,
 similarity not identity, bioactivity extract-level, judgment deferred) — this tool only STORES them.
 
@@ -23,7 +23,8 @@ except ImportError:  # direct execution: no parent package to resolve against.
     import os, sys
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
     from mamey.console import emit
-import json, re, sqlite3, sys
+import hashlib, json, re, sqlite3, sys
+from contextlib import closing
 from pathlib import Path
 
 from pypdf import PdfReader
@@ -42,13 +43,23 @@ def _query_from_name(name: str) -> str:
     return base.strip().lower()
 
 
-def _pdf_text(path: Path) -> str:
+def _sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _source_identity(path: Path) -> tuple[int, ...]:
+    info = path.stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _pdf_text(path: Path) -> str | None:
     try:
         r = PdfReader(str(path))
         return "\n".join((pg.extract_text() or "") for pg in r.pages)
     except Exception as e:  # noqa: BLE001
         emit(f"  ! {path.name}: {type(e).__name__}: {e}", file=sys.stderr)
-        return ""
+        return None
 
 
 def _title_from_pre(pre: str) -> tuple[str, str]:
@@ -101,15 +112,30 @@ def parse_text(txt: str) -> list[dict]:
 
 def ingest(pdf_dir: str, out_dir: str) -> dict:
     pdir, odir = Path(pdf_dir), Path(out_dir)
-    odir.mkdir(parents=True, exist_ok=True)
+    if not pdir.is_dir():
+        raise ValueError(f"PDF input must be a directory: {pdir}")
+    if odir.exists() or odir.is_symlink():
+        raise FileExistsError(f"Corpus output already exists: {odir}")
     corpus: dict[str, dict] = {}
     per_file = {}
-    for pdf in sorted(pdir.glob("*.pdf")):
+    for pdf in sorted(path for path in pdir.glob("*.pdf") if path.is_file()):
         q = _query_from_name(pdf.name)
+        try:
+            source_identity = _source_identity(pdf)
+            source_hash = _sha256(pdf)
+        except OSError as exc:
+            per_file[pdf.name] = {"query": q, "entries_parsed": 0, "status": "READ_FAILED", "sha256": None}
+            sys.stderr.write(f"  ! {pdf.name}: {exc}\n")
+            continue
         txt = _pdf_text(pdf)
-        n = 0
-        for rec in parse_text(txt):
-            n += 1
+        try:
+            current_binding = (_sha256(pdf), _source_identity(pdf))
+        except OSError as exc:
+            raise ValueError(f"PDF changed during import: {pdf.name}") from exc
+        if current_binding != (source_hash, source_identity):
+            raise ValueError(f"PDF changed during import: {pdf.name}")
+        entries = parse_text(txt) if txt is not None else []
+        for rec in entries:
             pid = rec["pmid"]
             if pid in corpus:
                 corpus[pid]["source_files"].append(pdf.name)
@@ -121,34 +147,36 @@ def ingest(pdf_dir: str, out_dir: str) -> dict:
                 rec["source_files"] = [pdf.name]
                 rec["queries"] = [q]
                 corpus[pid] = rec
-        per_file[pdf.name] = {"query": q, "entries_parsed": n}
-        emit(f"  {pdf.name}: {n} entries (query='{q}')", flush=True)
+        status = "READ_FAILED" if txt is None else "PARSED" if entries else "NO_ENTRIES"
+        per_file[pdf.name] = {"query": q, "entries_parsed": len(entries), "status": status,
+                              "sha256": source_hash}
+        emit(f"  {pdf.name}: {len(entries)} entries (query='{q}', {status})", flush=True)
 
+    odir.mkdir(parents=True, exist_ok=False)
     recs = list(corpus.values())
     # JSONL
     jl = odir / "literature_corpus.jsonl"
-    with jl.open("w", encoding="utf-8") as fh:
+    with jl.open("x", encoding="utf-8") as fh:
         for r in recs:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
     # SQLite FTS (fallback to plain)
     dbp = odir / "literature_corpus.sqlite"
-    if dbp.exists():
-        dbp.unlink()
-    con = sqlite3.connect(dbp)
     fts = True
-    try:
-        con.execute("CREATE VIRTUAL TABLE lit USING fts5(pmid, title, authors, year, doi, abstract, queries)")
-    except sqlite3.OperationalError:
-        fts = False
-        con.execute("CREATE TABLE lit(pmid TEXT PRIMARY KEY, title TEXT, authors TEXT, year TEXT, doi TEXT, abstract TEXT, queries TEXT)")
-    for r in recs:
-        con.execute("INSERT INTO lit(pmid,title,authors,year,doi,abstract,queries) VALUES (?,?,?,?,?,?,?)",
-                    (r["pmid"], r["title"], r["authors"], r["year"], r["doi"], r["abstract"], " ".join(r["queries"])))
-    con.commit(); con.close()
+    with closing(sqlite3.connect(dbp)) as con:
+        try:
+            con.execute("CREATE VIRTUAL TABLE lit USING fts5(pmid, title, authors, year, doi, abstract, queries)")
+        except sqlite3.OperationalError:
+            fts = False
+            con.execute("CREATE TABLE lit(pmid TEXT PRIMARY KEY, title TEXT, authors TEXT, year TEXT, doi TEXT, abstract TEXT, queries TEXT)")
+        for r in recs:
+            con.execute("INSERT INTO lit(pmid,title,authors,year,doi,abstract,queries) VALUES (?,?,?,?,?,?,?)",
+                        (r["pmid"], r["title"], r["authors"], r["year"], r["doi"], r["abstract"], " ".join(r["queries"])))
+        con.commit()
 
     manifest = {"unique_pmids": len(recs), "pdfs": len(per_file), "fts5": fts,
                 "with_abstract": sum(1 for r in recs if r["abstract"]),
-                "per_file": per_file, "queries": sorted({q for r in recs for q in r["queries"]})}
+                "per_file": per_file, "queries": sorted({q for r in recs for q in r["queries"]}),
+                "output_sha256": {path.name: _sha256(path) for path in (jl, dbp)}}
     (odir / "_manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     emit(f"\nCORPUS: {len(recs)} unique PMIDs ({manifest['with_abstract']} with abstract) "
           f"from {len(per_file)} PDFs. FTS5={fts}. -> {jl.name}, {dbp.name}, _manifest.json")
@@ -158,4 +186,8 @@ def ingest(pdf_dir: str, out_dir: str) -> dict:
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         emit("usage: python pubmed_ingest.py <pdf_dir> <out_dir>"); sys.exit(2)
-    ingest(sys.argv[1], sys.argv[2])
+    try:
+        ingest(sys.argv[1], sys.argv[2])
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        sys.stderr.write(f"CORPUS_BUILD_REFUSED: {exc}\n")
+        sys.exit(1)

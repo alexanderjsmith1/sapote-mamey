@@ -19,6 +19,27 @@ The receiver checks the named files, hashes and independently applicable user au
 
 When a run is involved, first read its current pointer, immutable run manifest, state, QA receipt, and log tail as described in [the companion-tool protocol](LLM_COMPANION_TOOL_PROTOCOL.md). Reuse its run ID and exact source hashes. Do not create a second run merely because the assistant changed.
 
+### Check reply links and source bytes
+
+The reply checker tests inline links relative to the project root. Write the
+receipt outside the bundle, in an existing output folder:
+
+```bash
+python tools/handoff_gate.py reply "$project_root/REPLY.md" \
+  --root "$project_root" --receipt "$review_dir/reply-links.json"
+```
+
+Set `project_root` to the folder the links are relative to and `review_dir` to
+the folder for the receipt. Use a fresh receipt name per check. Encode spaces
+as `%20` and parentheses as `%28` and `%29` in those links.
+
+A passing receipt confirms the recognized local links open files under
+that root. Check each named source's SHA-256 separately against the sender's
+recorded value, for example with `shasum -a 256 "$source_file"`. Return
+`HOLD` if the file is missing, its hash differs, or its input binding is
+unavailable. A checker receipt does not grant permission to send or merge.
+
+
 ## Example scope
 
 A BLASTp handoff might ask: “In an isolated output folder, export one per-strain database from this source snapshot and this Mamey package; compare the channel counts and report unbound genes.” The answer includes source/package/output hashes, nr/ClusteredNR/Swiss-Prot counts, and typed holds. Similarity remains evidence, not compound identity.

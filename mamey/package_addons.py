@@ -184,7 +184,7 @@ def write_analysis_forward(package_dir, top=12):
     man = _manifest(package_dir)
     strain = man.get("strain_id", "STRAIN")
     n_raw = (man.get("bgc_counts") or {}).get("raw", 0)
-    judged = bool(man.get("top_bgc_targets")) or bool(man.get("wet_lab_priorities"))
+    has_priority_metadata = bool(man.get("top_bgc_targets")) or bool(man.get("wet_lab_priorities"))
 
     tb = _first(package_dir, "*_4_triage_board.csv")
     triage = list(csv.DictReader(open(tb, encoding="utf-8"))) if tb else []
@@ -196,17 +196,16 @@ def write_analysis_forward(package_dir, top=12):
     rescue_bgcs = {b for l in high for b in (l["core_bgc"], l["arm_bgc"])}
 
     md = os.path.join(package_dir, f"{strain}_ANALYSIS_FORWARD.md")
-    status = "COMPLETE" if judged else "PENDING"
     # v9.7.374: write to a .tmp sibling then os.replace() into place -- this is the START-HERE
     # judgment directive a re-run of `mamey run` would otherwise be able to truncate mid-write.
     _md_tmp = md + ".tmp"
     with open(_md_tmp, "w", encoding="utf-8") as f:
         f.write(f"# \u25b6 Analysis-forward \u2014 {strain}\n\n")
-        f.write(f"> **This package is DETERMINISTIC EXTRACTION (Mamey).** "
-                f"Full Sapote judgment (authored Mode B cards) is **{status}**.\n\n")
-        if not judged:
-            f.write(f"**{n_raw} BGCs extracted \u00b7 0 / {n_raw} given full Mode B judgment.** "
-                    "Manifest `top_bgc_targets`/`wet_lab_priorities` are empty because judgment has not run.\n\n")
+        f.write("> This worklist comes from saved extraction results. "
+                "Mode B card completion was not checked. Read the cards and their review records.\n\n")
+        if not has_priority_metadata:
+            f.write(f"**{n_raw} BGCs recorded.** No priority entries were saved in "
+                    "`top_bgc_targets` or `wet_lab_priorities`.\n\n")
             f.write(f"## \u25b6 Start full judgment\n\nTo author it, ask your assistant to run the Sapote "
                     f"judgment workflow on this package, for example: `Run full Sapote analysis on {strain}`. "
                     "See `docs/MODE_B_USER_WALKTHROUGH.md` in the code bundle.\n\n")
@@ -248,7 +247,7 @@ def write_analysis_forward(package_dir, top=12):
                         f"{(row.get('Products','') or '')[:34]} | {row.get('Lead_tier_auto','')} | "
                         f"{row.get('Arch_Capacity','')} | {star} |\n")
             f.write(f"\n## Progress tracker\n\n- [ ] Layperson's Guide  - [ ] Synopsis  - [ ] Chapter  "
-                    f"- [ ] KCB  - [ ] Mode B: 0/{n_raw}  - [ ] Fermentation Card\n\n")
+                    "- [ ] KCB  - [ ] Review Mode B cards  - [ ] Fermentation Card\n\n")
             f.write("> Claim ceiling: capacity-based, claim-safe; KCB = similarity not identity; "
                     "rescue leads are reconstruction hypotheses, not contig joins.\n")
             # C2: wire report_mode.render_board -- terse board for Sapote session input.
@@ -291,14 +290,15 @@ def write_analysis_forward(package_dir, top=12):
             except Exception as _e:
                 f.write(f"\n<!-- report_mode.render_board unavailable: {_e} -->\n")
         else:
-            f.write("Judgment fields populated; Mode B appears complete.\n")
+            f.write("Priority entries are present in the manifest. Check their review records.\n")
     os.replace(_md_tmp, md)
 
     # machine-readable sidecar for the session-log compiler (P05)
     _sidecar_path = os.path.join(package_dir, f"{strain}_analysis_forward.json")
     _sidecar_tmp = _sidecar_path + ".tmp"
     with open(_sidecar_tmp, "w", encoding="utf-8") as f:
-        json.dump({"strain": strain, "judgment_status": status, "n_bgcs": n_raw,
+        json.dump({"strain": strain, "judgment_status": "NOT_CHECKED", "n_bgcs": n_raw,
+                   "priority_metadata_present": has_priority_metadata,
                    "mode_b_complete": 0, "trigger": f"Run full Sapote analysis on {strain}",
                    "compilation_order": COMPILATION_ORDER,
                    "judge_first_high": [l["pair"] for l in high],

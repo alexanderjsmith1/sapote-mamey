@@ -79,7 +79,8 @@ def test_gecco_local_presence_does_not_certify_version_or_binding(tmp_path,monke
     result=D.availability_for(item('E06'),package=package(tmp_path))
     assert result.state == 'DECLARED_INPUT_REVIEW_REQUIRED'
     assert not result.missing
-    assert len(result.notes)==2
+    assert len(result.notes)==3
+    assert any('Verify seal and package identity' in n for n in result.notes)
     assert 'does not install GECCO' in item('E06')['summary']
 
 
@@ -143,3 +144,21 @@ def test_unknown_resource_is_review_required_not_ready():
     state=D.availability_for(record)
     assert state.state=='DECLARED_INPUT_REVIEW_REQUIRED'
     assert state.notes==('not inferred automatically: fixture_unknown_resource',)
+
+
+def test_manifest_only_does_not_establish_single_package_readiness(tmp_path):
+    state = D.availability_for(item("G01"), package=package(tmp_path))
+    assert state.state == "DECLARED_INPUT_REVIEW_REQUIRED"
+    assert state.missing == ()
+    assert any("sealed_package" in note and "Verify seal" in note for note in state.notes)
+
+
+def test_manifest_paths_do_not_establish_cohort_readiness(tmp_path):
+    for name in ("one", "two"):
+        root = tmp_path / name
+        root.mkdir()
+        package(root)
+    state = D.availability_for(item("M04"), runs_dir=str(tmp_path))
+    assert state.state == "DECLARED_INPUT_REVIEW_REQUIRED"
+    assert state.missing == ()
+    assert any("multiple_sealed_packages" in note and "Verify seal" in note for note in state.notes)

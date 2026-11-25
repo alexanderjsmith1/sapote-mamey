@@ -121,7 +121,7 @@ def test_p3_pdf_read_back_flags_a_long_leader(tmp_path):
 def test_p4_legend_states_reference_genome_n_from_meta(basic):
     rec = json.loads((basic / "out/page_KS_query.json").read_text())
     assert rec["n_reference_genomes"] == 4   # 3 reference strains + 1 SID; MIBiG and query genomes are not counted
-    assert rec["legend"]["ref"] == "reference genomes, n = 4 (cluster centroids)"
+    assert rec["legend"]["ref"] == "Reference genomes, n = 4 (cluster centroids)"
 
 
 @needs_r

@@ -74,7 +74,7 @@ def strain_from_gbk_name(name: str) -> str:
         return "MIBiG"
     m = _STRAIN_ID.match(b)
     if m:
-        # v9.7.432 (EGGPLANT_432_bigscape_variant_overmerge, cross-checked by a second lane): a variant
+        # v9.7.432 (cross-checked independently): a variant
         # suffix between the strain prefix and the SPAdes contig token (`<strain>_second_NODE_10_…`)
         # used to be discarded, merging a second assembly into the canonical strain. Over-merging is
         # not recoverable by inspection, so the variant is now its own visible id (`<strain>_second`).

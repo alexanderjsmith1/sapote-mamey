@@ -150,6 +150,11 @@ def write_package_status_receipt(
     receipt = package_status_receipt(
         root, manifest=manifest, validator_status=validator_status,
         terminal_status=terminal_status, issue_count=issue_count)
+    return persist_package_status_receipt(root, receipt)
+
+
+def persist_package_status_receipt(root: Path, receipt: dict[str, Any]) -> Path:
+    """Write the package-status record computed by the calling validation route."""
     path = root / "package_status.json"
     # v9.7.371 fix: was a plain write_text(). packaging.py writes manifest.json /
     # checksums_sha256.txt / repro_fingerprint.json in the SAME seal via its own

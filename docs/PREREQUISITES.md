@@ -57,10 +57,13 @@ Rscript bundle_support/install_r_figure_packages.R --check
 
 `--check` installs nothing. It prints one line per package: its group, its name, then
 the installed version, `MISSING` for a required group or `not installed (optional)` for
-the others. With the shown command, it exits 2 when `core` is incomplete, and 0 otherwise;
-`--require` can add required groups.
-It does not name figures; use the group table below to see which renderers a group
-affects.
+the others. Exit 0 means the required namespaces loaded. Exit 2 means one or more
+required packages are unavailable. Add `--require trees,bioassay` to check those groups
+along with `core`, or `--require all` to require every group. Invalid options or group
+names exit 1 before any installation can start. The check inventories namespaces.
+Use the table below to find the packages for the renderer, then verify its output.
+`doctor` reports namespace availability in the selected Rscript environment.
+Check the renderer's own input, package and graphics-device requirements before running it.
 
 <details>
 <summary>Packages by figure group</summary>
@@ -83,7 +86,8 @@ Rscript bundle_support/install_r_figure_packages.R
 The installer tries the missing packages in every group.
 `--require trees` changes which missing packages fail the check; it does not
 limit installation to tree packages. For offline setup, its `--from` option
-uses the supplied package archives, including their dependencies.
+uses the supplied package archives. Include any missing dependencies among the
+archives. Offline installation does not fetch them. Use `--help` to list the options.
 
 ## Offline and architecture-specific installation
 

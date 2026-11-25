@@ -1928,7 +1928,7 @@ def blastp_status(package: str | Path) -> list[dict]:
     rows = []
     try:
         entries = list(outdir.iterdir())
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError:
         entries = []
     except OSError as exc:
         raise BlastpOverlayReadError(
@@ -1939,7 +1939,14 @@ def blastp_status(package: str | Path) -> list[dict]:
                    if p.is_file() and p.name.endswith("_online_blastp.csv")})
     for bgc in bgcs:
         p = outdir / f"{bgc}_online_blastp.csv"
-        recs = list(csv.DictReader(p.open(newline="")))
+        try:
+            with p.open(newline="") as stream:
+                recs = list(csv.DictReader(stream))
+        except (OSError, UnicodeError, csv.Error) as exc:
+            raise BlastpOverlayReadError(
+                f"BLASTP_OVERLAY_READ_HOLD: cannot read overlay {p.name!r} "
+                f"({type(exc).__name__})"
+            ) from exc
         chans = sorted({r.get("channel", "") for r in recs if r.get("channel")})
         rows.append({"bgc": bgc, "channels": ";".join(chans) or "?", "genes": len(recs),
                      "path": str(p), "armed": bool(recs)})

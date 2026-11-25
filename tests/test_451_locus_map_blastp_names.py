@@ -66,14 +66,14 @@ def test_another_reference_names_its_genes_and_says_so(monkeypatch, tmp_path):
 
 def test_labels_say_what_the_percentage_is_measured_against():
     row = {"top10_consensus_name": "aromatase/cyclase", "top10_mean_identity": "84.4", "db": "nr"}
-    assert glm._blastp_label(row) == "aromatase/cyclase (nr 84%)"
-    assert glm._blastp_label(dict(row, db="ClusteredNR")) == "aromatase/cyclase (ClusteredNR 84%)"
-    assert glm._blastp_label(dict(row, db="Swiss-Prot")) == "aromatase/cyclase (Swiss-Prot 84%)"
-    assert glm._blastp_label(row, ("mayamycin", 82.2)) == "aromatase/cyclase (mayamycin ref 82%)"
-    assert glm._blastp_label({}, ("mayamycin", 65.0)) == "unnamed protein (mayamycin ref 65%)"
-    assert glm._blastp_label({"top10_consensus_name": "", "top10_mean_identity": "76.2", "db": "nr"}) == "unnamed protein (nr 76%)"
+    assert glm._blastp_label(row) == "Aromatase/cyclase (nr 84%)"
+    assert glm._blastp_label(dict(row, db="ClusteredNR")) == "Aromatase/cyclase (ClusteredNR 84%)"
+    assert glm._blastp_label(dict(row, db="Swiss-Prot")) == "Aromatase/cyclase (Swiss-Prot 84%)"
+    assert glm._blastp_label(row, ("mayamycin", 82.2)) == "Aromatase/cyclase (mayamycin ref 82%)"
+    assert glm._blastp_label({}, ("mayamycin", 65.0)) == "Unnamed protein (mayamycin ref 65%)"
+    assert glm._blastp_label({"top10_consensus_name": "", "top10_mean_identity": "76.2", "db": "nr"}) == "Unnamed protein (nr 76%)"
     assert glm._blastp_label({"top10_consensus_name": " ", "top10_mean_identity": "64.9", "db": "ClusteredNR"}) == \
-        "unnamed protein (ClusteredNR 65%)"
+        "Unnamed protein (ClusteredNR 65%)"
     long = {"top10_consensus_name": "x" * 80, "top10_mean_identity": "70"}
     assert glm._blastp_label(long).startswith("x" * (glm.NAME_CHARS - 1) + "…")
 

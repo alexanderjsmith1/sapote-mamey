@@ -1,8 +1,8 @@
 # Contributing
 
-This repository is built from the Sapote-Mamey pipeline. Don't edit its files here: the next build replaces them,
-and a change made here would make this package disagree with the pipeline. Open an issue instead. Fixes go into
-Sapote-Mamey and reach this repository on the next build.
+This repository is built from the Sapote-Mamey pipeline. Make source changes there and regenerate this checkout.
+Regeneration into an existing checkout requires a clean Git status, including ignored and untracked files.
+The builder keeps Git metadata in place and prints the path to the previous worktree for recovery.
 
 ## Where each file comes from
 

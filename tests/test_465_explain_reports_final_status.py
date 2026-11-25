@@ -54,3 +54,29 @@ def test_explain_prints_the_final_status(tmp_path, capsys):
     assert "Status        : VALIDATION_FAIL" in out
     assert "Pre-seal status: MAMEY_COMPLETE" in out
     assert "Status        : MAMEY_COMPLETE" not in out
+
+
+
+def test_explain_distinguishes_recorded_validation_from_run_completion(tmp_path, capsys):
+    from mamey.validate import validate_package
+
+    pkg = _pkg(tmp_path, "MAMEY_COMPLETE", terminal="MAMEY_COMPLETE")
+    manifest = pkg / "manifest.json"
+    manifest.write_text(json.dumps({"strain_id": "S1", "terminal_status": "MAMEY_COMPLETE"}))
+    validation = validate_package(pkg)
+    assert validation["status"].startswith("FAIL")
+    receipt = (pkg / "package_status.json").read_bytes()
+    assert json.loads(receipt)["package_status"] == "PARTIAL_FAILED"
+    assert explain_command(SimpleNamespace(package_dir=str(pkg))) == 0
+    out = capsys.readouterr().out
+    assert "Status        : MAMEY_COMPLETE" in out
+    assert f'Saved validation: {validation["status"]}' in out
+    assert "Saved recovery state: PARTIAL_FAILED" in out
+    assert "No validation was run by explain" in out
+    assert (pkg / "package_status.json").read_bytes() == receipt
+
+
+def test_explain_labels_missing_saved_validation(tmp_path, capsys):
+    pkg = _pkg(tmp_path, "MAMEY_COMPLETE", terminal="MAMEY_COMPLETE")
+    assert explain_command(SimpleNamespace(package_dir=str(pkg))) == 0
+    assert "Saved validation: not recorded" in capsys.readouterr().out

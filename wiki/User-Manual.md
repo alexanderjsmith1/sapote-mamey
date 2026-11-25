@@ -1,10 +1,11 @@
 <!-- Mirror of docs/GUIDE/01_User_Manual.md, made by tools/sync_wiki_mirrors.py. Edit the source, then run: python3 tools/sync_wiki_mirrors.py --apply -->
 # The Sapote-Mamey User Manual
 
-This manual is a table of contents. Each section says what the step is for and links
-the page that explains it. The facts live on those pages, so they are written once.
+Start with [your first run](../docs/reader/01_FIRST_RUN.md) if you have an antiSMASH
+result ZIP, or [read a saved package](../docs/reader/03_READ_RESULTS.md) if the run is
+already done.
 
-*Current to bundle v9.7.465 / engine Mamey 1.9.181*
+*Current to bundle v9.7.466 / engine Mamey 1.9.182*
 
 ## 1 · What Sapote-Mamey is
 
@@ -29,7 +30,18 @@ For a folder of ZIPs, use the [batch guide](../docs/INTAKE_BATCH_AND_SMALL_N_DIR
 [Read one saved package](../docs/reader/03_READ_RESULTS.md) is the short tour of a package,
 and [Reading your results](../docs/READING_YOUR_RESULTS.md) explains selected result files, identity fields and evidence states. Use the
 relevant data dictionary and source tables for other columns.
-The [glossary](Glossary.md) defines the fields.
+The [glossary](Glossary.md) defines the fields. For a region you want to cite
+or compare, keep [all four identity fields](../docs/READING_YOUR_RESULTS.md#row-identity).
+
+### Compare packages across strains
+
+The [batch guide](../docs/INTAKE_BATCH_AND_SMALL_N_DIRECTIVES.md#compare-or-save-the-results)
+shows how to assemble three cohort tables from saved packages. Use one reviewed
+package per strain and check that the output strain and region counts match your
+intended roster. The assembler reads intake JSON and inventory CSVs from the run
+folder. It discovers packages by their intake JSON filenames. If it reports `COHORT_INPUT_HOLD`, use the listed paths to resolve missing
+or unreadable tables, count mismatches, or repeated strains before exporting. A
+hold writes no new cohort files. Run package validation separately.
 
 ### Read a Mode B card
 

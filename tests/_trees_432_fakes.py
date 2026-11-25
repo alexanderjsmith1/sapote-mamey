@@ -140,7 +140,7 @@ def native_tree_tmp_path(tmp_path_factory):
     receipt = {"schema": "sapote-mamey.test-native-tree-temp.v1", "status": "ACTIVE",
                "scope": "synthetic tree432 test fixture only", "external_temp_root": None,
                "cleanup_complete": False}
-    with tempfile.TemporaryDirectory(prefix="sapote-trees432-", dir="/tmp") as temporary:
+    with tempfile.TemporaryDirectory(prefix="sapote-trees432-", dir=tempfile.gettempdir()) as temporary:
         root = Path(temporary).resolve()
         assert " " not in str(root), "native runner fixture needs a space-free physical path"
         receipt["external_temp_root"] = str(root)

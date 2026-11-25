@@ -13,6 +13,10 @@ For each reference gene:
   bitscore by 20% or more (or has no rival) at >= 35% identity. Paralog families (halogenases, glycosyltransferases,
   methyltransferases) give several candidates; only a clear margin picks one.
 - MISSING_FOUND_AMBIGUOUS, MISSING_NOT_FOUND.
+- SHARED_WEAKER_MATCH (ruling 696): one isolate protein stands for one reference gene. When a protein is the best core
+  match of several reference genes, the strongest keeps it; each other row is dropped if it is more than 15 identity
+  points weaker, or if its reference gene is not next to the strongest one's (the order test is waived for modular PKS
+  and NRPS genes). A dropped row is not counted as found and gets no ribbon; see tools/gap_rescue_shared_protein.py.
 
 Partners are other contigs carrying >= 2 clear finds. A partner is reported CONCENTRATED when the two leading partners
 hold >= 60% of all clear finds (a missing piece puts the genes in one or two places; paralogs scatter them), and
@@ -64,6 +68,7 @@ import os as _os, sys as _sys  # resolve the tools-local emitter from any cwd
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from _console import emit  # noqa: E402
 from gap_rescue_locus_map import draw_locus_map, load_gecco, load_gene_names, load_other_references  # noqa: E402
+from gap_rescue_shared_protein import SHARED_COLS, SHARED_STATUS, apply_one_protein_one_reference_gene  # noqa: E402
 
 import argparse
 import hashlib
@@ -198,6 +203,9 @@ def _smcog(gene_functions) -> str:
     return smcog(gene_functions)
 
 
+GAP_RESCUE_MAX_TARGET_SEQS = 0  # no limit: with the default 25, a reference protein with more genome homologs lost its core copy
+                                # and split pieces (ruling 672; 13 Nov sample: 6 of 9 loci changed calls). 0 rather than a high
+                                # cap because some families exceeded 100 hits and the genome is the whole search space.
 SENSITIVITY_DEFAULT = "ultra-sensitive"  # DIAMOND's fast default misses pathway genes at 25-40% identity
 
 
@@ -214,7 +222,8 @@ def run_diamond(ref: list, prots: dict, threads: int, sensitivity: str | None = 
         qf, rf = Path(td, "ref.faa"), Path(td, "genome.faa")
         qf.write_text("".join(f">{g['id']}\n{g['aa']}\n" for g in ref))
         rf.write_text("".join(f">{k}\n{v['aa']}\n" for k, v in prots.items()))
-        res = diamond_align.align_fasta(str(qf), str(rf), threads=threads, sensitivity=sensitivity)
+        res = diamond_align.align_fasta(str(qf), str(rf), threads=threads, sensitivity=sensitivity,
+                                         max_target_seqs=GAP_RESCUE_MAX_TARGET_SEQS)
     if not res.get("ok"):
         raise RuntimeError(f"DIAMOND unavailable: {res.get('reason')}; pass --hits with a precomputed table")
     return _AlignmentHits(res["hits"], res.get("provenance", {"capture_state": "NOT_RECORDED"}))
@@ -396,6 +405,7 @@ def analyse_region(label, prots, regions, core, reference, ref_name, source, out
     # compounds only when names were given, so a caller without names makes exactly the call it made before
     checks = partner_checks(rows, prots, hits, core, Path(reference).stem.split(".")[0], mibig_db, pfam, threads, sens,
                             **({"compounds": compounds} if compounds else {}))
+    rows = apply_one_protein_one_reference_gene(rows)   # ruling 696: before gap_rescue.tsv, the map and the table
     with open(out / "gap_rescue_split_genes.tsv", "w", newline="") as fh:
         w = SafeWriter(fh, delimiter="\t")
         w.writerow(SPLIT_COLS)
@@ -403,9 +413,9 @@ def analyse_region(label, prots, regions, core, reference, ref_name, source, out
             w.writerow([s[c] for c in SPLIT_COLS])
     with open(out / "gap_rescue.tsv", "w", newline="") as fh:
         w = SafeWriter(fh, delimiter="\t")
-        w.writerow(TABLE_COLS + PARTNER_CHECK_COLS)
+        w.writerow(TABLE_COLS + PARTNER_CHECK_COLS + SHARED_COLS)
         for r in rows:
-            w.writerow([r.get(c, "") for c in TABLE_COLS + PARTNER_CHECK_COLS])
+            w.writerow([r.get(c, "") for c in TABLE_COLS + PARTNER_CHECK_COLS + SHARED_COLS])
     with open(out / "gap_rescue_partners.tsv", "w", newline="") as fh:
         w = SafeWriter(fh, delimiter="\t")
         w.writerow(PARTNER_COLS)
@@ -421,6 +431,7 @@ def analyse_region(label, prots, regions, core, reference, ref_name, source, out
                "reference_name": ref_name or desc, "reference_source": source, "reference_genes": len(rows),
                **{k.lower(): st[k] for k in ("PRESENT_IN_CORE", "MISSING_FOUND_CLEAR", "MISSING_FOUND_AMBIGUOUS",
                                               "MISSING_NOT_FOUND")},
+               **({"shared_weaker_match": st[SHARED_STATUS]} if st[SHARED_STATUS] else {}),
                "partners": partners, "homology": homology, "partner_checks": checks,
                "forward_alignment": forward_alignment,
                "reference_match_policy": {
@@ -508,10 +519,15 @@ def apply_adjudication(rows, folder: Path):
 def redraw(folder: Path, prots, regions, label, mibig_dir: Path, out: Path | None = None, anchor=None,
            gene_names=None, context_rows=False, other_maps=False, print_width="double", row_label=None,
            trim_kb=None, panel=False, key=True, named_contigs=None, genome_zip=None,
-           genome_zip_parse_sha256=None, gecco=None, scale_bar_up=False, mibig_gecco_dir=None, reference=None) -> dict:
+           genome_zip_parse_sha256=None, gecco=None, scale_bar_up=False, mibig_gecco_dir=None, reference=None,
+           draw_all_accepted=False, face_split_gene=None) -> dict:
     """Redraw an earlier run's figure from its saved tables (no DIAMOND). panel, key: see draw_locus_map.
     The reference GenBank is found by resolve_reference (reference, the receipt's path, mibig_dir, references/)."""
     import csv
+    if face_split_gene is not None:
+        source = folder.resolve()
+        if out is None or out.is_symlink() or out.resolve().is_relative_to(source) or source.is_relative_to(out.resolve()):
+            raise ValueError("SPLIT_LAYOUT_HOLD: choose an output disjoint from the saved run")
     named_inputs = []
     named_sources = []
     if named_contigs:
@@ -534,7 +550,7 @@ def redraw(folder: Path, prots, regions, label, mibig_dir: Path, out: Path | Non
     if core is None:
         raise SystemExit(f"{receipt['core']} is not a region of this zip; check --zip and --label")
     with open(folder / "gap_rescue.tsv") as fh:
-        rows = apply_adjudication(list(csv.DictReader(fh, delimiter="\t")), folder)
+        rows = apply_one_protein_one_reference_gene(apply_adjudication(list(csv.DictReader(fh, delimiter="\t")), folder))
     with open(folder / "gap_rescue_split_genes.tsv") as fh:
         splits = list(csv.DictReader(fh, delimiter="\t"))
     if named_contigs:
@@ -558,6 +574,18 @@ def redraw(folder: Path, prots, regions, label, mibig_dir: Path, out: Path | Non
             raise ValueError("NAMED_CONTIG_INPUT_CHANGED: supplied input changed before rendering")
     out = out or folder
     out.mkdir(parents=True, exist_ok=True)
+    # ruling 696: the receipt counts follow the rule-applied rows; the saved table is not rewritten
+    counted = Counter(r.get("status") for r in rows)
+    fresh = {k.lower(): counted[k] for k in ("PRESENT_IN_CORE", "MISSING_FOUND_CLEAR", "MISSING_FOUND_AMBIGUOUS",
+                                              "MISSING_NOT_FOUND")}
+    if counted[SHARED_STATUS]:
+        fresh["shared_weaker_match"] = counted[SHARED_STATUS]
+    if any(receipt.get(k) != v for k, v in fresh.items() if k in receipt or k == "shared_weaker_match") \
+            or (not counted[SHARED_STATUS] and "shared_weaker_match" in receipt):
+        receipt.update(fresh)
+        if not counted[SHARED_STATUS]:
+            receipt.pop("shared_weaker_match", None)
+        (out / "gap_rescue_receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     if gene_names is not None and getattr(gene_names, "binding", None):
         # receipt of how the name rows bound to this genome (by protein, by length, or not at all)
         (out / "gene_names_binding.json").write_text(json.dumps(
@@ -582,7 +610,12 @@ def redraw(folder: Path, prots, regions, label, mibig_dir: Path, out: Path | Non
                           **({"panel": True, "key": key} if panel else {}),
                           **({"named_contigs": named_contigs} if named_contigs else {}),
                           **({"gecco": gecco} if gecco else {}), **({"scale_bar_up": True} if scale_bar_up else {}),
-                          **({"ref_gecco": ref_gecco} if ref_gecco else {}))
+                          **({"ref_gecco": ref_gecco} if ref_gecco else {}),
+                          **({"draw_all_accepted": True} if draw_all_accepted else {}),
+                          **({"face_split_gene": face_split_gene} if face_split_gene is not None else {}))
+    if "split_gaps" in drawn:
+        fields = ("segments", "split_gaps", "split_layout_override", "split_genes_without_own_gap_marker")
+        (out / "map_layout.json").write_text(json.dumps({field: drawn[field] for field in fields}, indent=2) + "\n")
     if ref_gecco:   # what the reference GECCO track drew and how the GECCO genes bound to the reference genes
         (out / "gecco_reference_track.json").write_text(json.dumps(drawn.get("ref_gecco", {}), indent=1) + "\n")
     if gecco:   # what the GECCO track drew and how its genes bound to this genome
@@ -707,6 +740,8 @@ def main(argv=None) -> int:
                                                              "(the length of the protein the search sent). The row still "
                                                              "binds by tag only when that length agrees within 1 aa. "
                                                              "Default: none, so such rows are left out (redraw only)")
+    ap.add_argument("--face-split-gene", metavar="NAME", help="redraw to face the two displayed pieces of one "
+                    "named split gene at the gap, with track order and orientation adjusted only for display")
     ap.add_argument("--context-rows", action="store_true", help="also draw the contigs around matches the map does not "
                                                                "draw, as context only (redraw only)")
     ap.add_argument("--other-maps", action="store_true", help="label strain genes that another reference matched in a "
@@ -755,6 +790,9 @@ def main(argv=None) -> int:
                     "(<BGC>/<BGC>.genes.tsv, optional <BGC>/<BGC>.clusters.tsv); draws a GECCO track under the reference row")
     ap.add_argument("--scale-bar-up", action="store_true", help="redraw only: put the 5 kb bar on the contig-caption line, "
                     "at the right, when it touches no caption")
+    ap.add_argument("--draw-all-accepted", action="store_true", help="redraw only: give a ribbon to every accepted match "
+                    "on a drawn contig, not only to named or biosynthetic reference genes; partner checks, the reciprocal-"
+                    "best guard and the contig limit are unchanged")
     ap.add_argument("--hits", type=Path)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--sensitivity", default=SENSITIVITY_DEFAULT,
@@ -770,12 +808,14 @@ def main(argv=None) -> int:
             ap.error("--map-height must be between 4 and 20 inches")
         import gap_rescue_locus_map as _glm
         _glm.MAP_HEIGHT_IN = a.map_height
+    if a.face_split_gene is not None and (not a.redraw or not a.out or a.out.resolve() == a.redraw.resolve()):
+        raise SystemExit("--face-split-gene requires --redraw and a separate --out")
     if a.named_contig and not a.redraw:
         raise SystemExit("--named-contig needs --redraw; it does not run or alter the rescue analysis")
     if a.named_contig and not a.out:
         raise SystemExit("--named-contig needs a fresh --out")
-    if (a.gecco_genes or a.gecco_clusters or a.scale_bar_up or a.mibig_gecco_dir) and not a.redraw:
-        raise SystemExit("--gecco-genes, --gecco-clusters, --mibig-gecco-dir and --scale-bar-up are redraw options; add --redraw")
+    if (a.gecco_genes or a.gecco_clusters or a.scale_bar_up or a.mibig_gecco_dir or a.draw_all_accepted) and not a.redraw:
+        raise SystemExit("--gecco-genes, --gecco-clusters, --mibig-gecco-dir, --scale-bar-up and --draw-all-accepted are redraw options; add --redraw")
     if a.gecco_clusters and not a.gecco_genes:
         raise SystemExit("--gecco-clusters needs --gecco-genes")
     if a.no_key and not a.panel:
@@ -798,7 +838,8 @@ def main(argv=None) -> int:
                    **({"named_contigs": a.named_contig, "genome_zip": a.zip,
                        "genome_zip_parse_sha256": parsed_zip_sha256} if a.named_contig else {}),
                    gecco=load_gecco(a.gecco_genes, a.gecco_clusters, prots, a.label) if a.gecco_genes else None,
-                   scale_bar_up=a.scale_bar_up, mibig_gecco_dir=a.mibig_gecco_dir, reference=a.reference)
+                   scale_bar_up=a.scale_bar_up, mibig_gecco_dir=a.mibig_gecco_dir, reference=a.reference,
+                   draw_all_accepted=a.draw_all_accepted, face_split_gene=a.face_split_gene)
         except ValueError as exc:
             if a.named_contig and str(exc).startswith("NAMED_CONTIG_"):
                 _say(f"[gap_directed_rescue] HOLD: {exc}")

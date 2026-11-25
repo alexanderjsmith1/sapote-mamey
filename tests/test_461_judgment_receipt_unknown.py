@@ -76,7 +76,8 @@ def test_unreadable_register_keeps_count_unknown(monkeypatch, tmp_path, payload)
 
 @pytest.mark.parametrize("payload", [[], {}, {"complete_bgcs": -1, "total_bgcs": 2},
                                      {"complete_bgcs": "2", "total_bgcs": 2},
-                                     {"complete_bgcs": True, "total_bgcs": 2}])
+                                     {"complete_bgcs": True, "total_bgcs": 2},
+                                     {"complete_bgcs": 3, "total_bgcs": 2}])
 def test_invalid_register_counts_are_unknown(monkeypatch, tmp_path, payload):
     module = _load()
     register = tmp_path / "PUBLIC_EXAMPLE_judgment_register.json"
@@ -146,3 +147,22 @@ def test_failed_legacy_fallback_does_not_supply_a_zero_count(monkeypatch, tmp_pa
     assert receipt["modeb_card_source"] == "file_glob_structure_gate_error"
     assert receipt["modeb_card_validation_error"] == "structure gate unavailable"
     assert receipt["modeb_complete"] is False and code == 1
+
+
+def test_register_total_must_agree_with_package(monkeypatch, tmp_path):
+    module = _load()
+    register = tmp_path / "SYNTH_judgment_register.json"
+    register.write_text(json.dumps({"complete_bgcs": 2, "total_bgcs": 3}))
+    receipt, code = _receipt(module, monkeypatch, tmp_path, register, raw=2)
+    assert receipt["register_total_matches_package_raw"] is False
+    assert receipt["modeb_cards_written"] == 2
+    assert receipt["gold_completeness"] == "JUDGMENT_PENDING" and code == 1
+
+
+def test_package_count_distinguishes_absence_and_explicit_zero(tmp_path):
+    module = _load()
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text("{}")
+    assert module.raw_bgc_count(tmp_path) is None
+    manifest.write_text(json.dumps({"bgc_counts": {"raw": 0}, "raw_bgcs": 3}))
+    assert module.raw_bgc_count(tmp_path) == 0

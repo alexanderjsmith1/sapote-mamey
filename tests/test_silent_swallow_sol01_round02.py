@@ -363,12 +363,17 @@ def test_run_entrypoint_and_record_limit_negative_control(
     assert not any("INPUT_ZIP_SHA256_UNAVAILABLE" in issue for issue in result["issues"])
     manifest = json.loads((package / "manifest.json").read_text())
     assert manifest["input_zip_sha256"]
+    assert manifest["input_zip"] == str(synthetic_single_contig_full_locus_zip)
     forbidden = re.compile(r"/Users/|Codex Alex|Claude_Alex|\bAS-\d{1,6}\b")
     for path in package.rglob("*"):
         if path.is_file() and path.suffix.lower() in {
             ".md", ".txt", ".json", ".jsonl", ".csv", ".html"
         }:
-            assert not forbidden.search(path.read_text(encoding="utf-8", errors="replace")), path
+            text = path.read_text(encoding="utf-8", errors="replace")
+            # Input provenance legitimately records the fixture's runtime location.
+            # Exempt that exact input file, not arbitrary home or output paths.
+            text = text.replace(str(synthetic_single_contig_full_locus_zip), "<input-zip>")
+            assert not forbidden.search(text), path
 
 
 def test_nonstandard_gold_figure_note_is_path_generic(tmp_path, monkeypatch):

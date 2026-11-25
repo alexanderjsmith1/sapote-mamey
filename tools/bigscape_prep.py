@@ -5,7 +5,7 @@ Extracts every antiSMASH `*region*.gbk` from a set of inputs and strain-prefixes
 filename so records from different strains never collide (SPAdes NODE_* names can clash)
 and strain provenance stays visible in the BiG-SCAPE HTML and the SQLite `gbk.path`.
 
-STRICTNESS-AWARE (v9.7.370, AMBER). antiSMASH is run at more than one detection strictness
+STRICTNESS-AWARE (v9.7.370). antiSMASH is run at more than one detection strictness
 across this cohort (loose / relaxed / strict), and a BiG-SCAPE clustering is only valid when
 every input region comes from the SAME strictness — a loose region for one strain vs a relaxed
 region for another are not comparable, and mixing them silently corrupts the GCF families.

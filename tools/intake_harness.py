@@ -452,6 +452,31 @@ def rescue_summary(pkg, strain):
     }
 
 
+# RG-GMCI reference-guided completion records its tier in the package. Anything but FULL means the completion did
+# not run: the pairs are still scored, but the completion columns are empty. The tier is in a column nobody reads
+# during a batch, so the run summary names it and the fix.
+_COMPLETION_FIX = {
+    "NO_MIBIG_PROTEINS": "no MIBiG protein database: set RGGMCI_MIBIG_DB to the database folder that holds "
+                         "mibig_proteins.faa (the folder, not the .dmnd file)",
+    "NO_ALIGNER": "no aligner: put DIAMOND on PATH or set RGGMCI_DIAMOND (BLAST+ blastp and makeblastdb on PATH also work)",
+    "NO_WHOLE_GENOME_GENBANK": "the input holds region files only, so the genome cannot be searched outside its regions: "
+                               "use the full antiSMASH result",
+    "OFF": "completion was switched off for this run",
+}
+
+
+def completion_tier(pkg, strain):
+    """The RG-GMCI reference-guided completion tier recorded in the package, or None when there is none to read."""
+    p = os.path.join(pkg, f"{strain}_4A_RGGMCI_canonical.json")
+    if not os.path.exists(p):
+        return None
+    try:
+        tier = (_read_json(p).get("reference_completion") or {}).get("completion_tier")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return tier if isinstance(tier, str) and tier else None
+
+
 def cores_present(pkg):
     man = _read_json(os.path.join(pkg, "manifest.json"))
     cctt = man.get("source_scans", {}).get("cctt", {}).get("per_bgc", {})
@@ -576,6 +601,22 @@ def main():
         emit(captured_error)
         return 2
 
+    input_paths = []
+    for item in a.inputs:
+        if os.path.isdir(item):
+            input_paths.extend(path for path in sorted(glob.glob(os.path.join(item, "*.zip")))
+                               if os.path.isfile(path))
+        elif item.endswith(".zip"):
+            input_paths.append(item)
+
+    paths_by_source = {}
+    for path in input_paths:
+        paths_by_source.setdefault(os.path.realpath(path), path)
+    zips = list(paths_by_source.values())
+
+    if not zips:
+        ap.error("NO_BATCH_ZIPS: --inputs matched no ZIP files; choose a ZIP or a folder containing ZIPs")
+
     os.makedirs(a.outdir, exist_ok=True)
     stage_root = os.path.join(a.outdir, "_stage")
     os.makedirs(stage_root, exist_ok=True)
@@ -584,13 +625,6 @@ def main():
     # mamey/ then version-shadows the bundle (it sealed 35 packages as engine 1.9.154). Suppress new
     # bytecode writes; mamey_run.py separately checks for a stale engine-version import.
     env = dict(os.environ, PYTHONPATH=ROOT, PYTHONDONTWRITEBYTECODE="1")
-
-    zips = []
-    for item in a.inputs:
-        if os.path.isdir(item):
-            zips += sorted(glob.glob(os.path.join(item, "*.zip")))
-        elif item.endswith(".zip"):
-            zips.append(item)
 
     taxonomy_map = load_taxonomy_map(a.taxonomy_map)
 
@@ -619,6 +653,7 @@ def main():
         append_rows(a.metrics, [met_row], _MET_HDR)
 
     reg_rows, met_rows = [], []
+    incomplete = []  # (strain, tier) when reference-guided completion did not run
     emit(f"[intake] {len(zips)} input(s) | mem-monitor={'psutil' if _HAVE_PSUTIL else 'ru_maxrss'}"
           f"{' | resume' if a.resume else ''}")
     name_for = assign_unique_names(zips)
@@ -735,13 +770,24 @@ def main():
             met_rows[-1]["status"] = "RUN_FAILED"
             append_rows(a.metrics, [met_rows[-1]], _MET_HDR)
             continue
-        emit(f"  - {name:40} {summ['assembly_tier']:13} raw={summ['raw_bgcs']:>3} "
-              f"HIGH={resc['rescue_HIGH']} IDC={resc['IDC_split_HIGH']} | {wall}s {mem}MB")
+        # One emission site: the completion line, when there is one, prints under the OK line.
+        tier = completion_tier(pkg, name)
+        lines = [f"  - {name:40} {summ['assembly_tier']:13} raw={summ['raw_bgcs']:>3} "
+                 f"HIGH={resc['rescue_HIGH']} IDC={resc['IDC_split_HIGH']} | {wall}s {mem}MB"]
+        if tier and tier != "FULL":
+            lines.append(f"    completion {tier}: {_COMPLETION_FIX.get(tier, 'reference-guided completion did not run')}")
+            incomplete.append((name, tier))
+        emit(*lines, sep="\n")
 
     if a.batch_report:
         _write_report(a.batch_report, a.batch_label, reg_rows, met_rows, smoke)
     status, summary = _batch_exit_status(met_rows)
-    emit(f"[intake] registry -> {a.registry} | metrics -> {a.metrics}", summary, sep="\n")
+    closing = [f"[intake] registry -> {a.registry} | metrics -> {a.metrics}", summary]
+    if incomplete:
+        closing.insert(0, f"[intake] reference-guided completion not FULL for {len(incomplete)} input(s): "
+                       + ", ".join(f"{n} ({t})" for n, t in incomplete)
+                       + ". Their RG-GMCI pairs are scored; the completion columns are empty.")
+    emit(*closing, sep="\n")
     return status
 
 

@@ -15,7 +15,7 @@ glm = importlib.util.module_from_spec(spec); sys.modules[spec.name] = glm; spec.
     ("4&apos;-phosphopantetheinyl transferase", "4'-phosphopantetheinyl transferase"),
     ("ATP &amp; binding", "ATP & binding"),
     ("3&#39;-processing protein", "3'-processing protein"),
-    ("plain protein", "plain protein"),
+    ("plain protein", "Plain protein"),   # ruling 693: product names start with a capital
 ])
 def test_entities_decoded_and_row_unchanged(raw, want):
     row = {"top10_consensus_name": raw, "db": "nr", "top10_mean_identity": "91"}

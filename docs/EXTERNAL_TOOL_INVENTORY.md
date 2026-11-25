@@ -1,6 +1,6 @@
 # External tool & database inventory
 
-**Bundle v9.7.465 · engine Mamey 1.9.181 · compiled 2026-11-10**
+**Bundle v9.7.466 · engine Mamey 1.9.182 · compiled 2026-11-24**
 
 This page lists the external bioinformatics tools and reference databases the workflow depends on. Each row gives a version, the run-defining parameters and a citation. For the helper scripts shipped in `tools/`, see [the generated tools inventory](TOOLS_INVENTORY.generated.md), a different document.
 

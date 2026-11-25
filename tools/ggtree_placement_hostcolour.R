@@ -88,4 +88,8 @@ h <- max(4, 0.135 * n + 1.5); w <- if (n > 140) 14 else 12
 if (nzchar(mth)) h <- h + 0.13 * (lengths(regmatches(mth, gregexpr("\n", mth)))[[1]] + 1) + 1.4
 ggsave(paste0(out, ".pdf"), p, width = w, height = h, limitsize = FALSE)
 ggsave(paste0(out, ".png"), p, width = w, height = h, dpi = 200, limitsize = FALSE)
+script_path <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
+if (!file.exists(script_path)) script_path <- gsub("~+~", " ", script_path, fixed = TRUE)
+source(file.path(dirname(script_path), "sapote_stamp_required.R"))
+sapote_stamp_files_required(paste0(out, c(".pdf", ".png")), "ggtree_placement_hostcolour.R")
 cat(sprintf("wrote %s.{pdf,png}  tips=%d queries=%d refs=%d locmode=%s\n", out, n, q_n, r_n, locmode))

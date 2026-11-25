@@ -4,6 +4,9 @@ d$target <- factor(d$target,levels=unique(d$target))
 d$material <- factor(d$material,levels=c("Crude extract","Fraction","HPLC fraction"),labels=c("Crude extracts","Fractions","HPLC fractions"))
 d$block <- factor(d$block,levels=c("Human pathogen panel","Foulbrood"))
 d$txt <- ifelse(!is.na(d$pct)&d$pct>=55,"white",PUB_INK)
+# BIOASSAY_A02_TILE_LABELS=nt_only (owner, 12 Nov 2026): tested tiles carry no count; the colour gives the share and the
+# counts stay in plot_data.tsv. Untested tiles keep their state label ("n.t."), so the four assay states stay distinct.
+if (identical(Sys.getenv("BIOASSAY_A02_TILE_LABELS"), "nt_only")) d$label <- ifelse(grepl("/", d$label, fixed=TRUE), "", d$label)
 tl <- function(x) {x <- sub("Foulbrood ","P. larvae\n",x); sp_md(sub("Candida ","C. ",x))}
 p <- ggplot(d,aes(target,group))+geom_tile(aes(fill=pct),colour="white",linewidth=.5)+
   geom_text(aes(label=label,colour=txt),size=PT,family=PUB_FONT)+scale_colour_identity()+

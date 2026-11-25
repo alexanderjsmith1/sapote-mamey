@@ -1,5 +1,5 @@
 # Sapote–Mamey: The Kernel and Evidence Gates
-**Sapote–Mamey v9.7.465 · Engine 1.9.181 · build 20261110v97465a**
+**Sapote–Mamey v9.7.466 · Engine 1.9.182 · build 20261124v97466a**
 
 ## Extraction and interpretation
 

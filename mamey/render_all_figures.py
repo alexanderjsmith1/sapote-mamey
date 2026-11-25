@@ -62,6 +62,7 @@ except ImportError:
     from mamey.csv_safety import SafeDictWriter as _SafeDictWriter, SafeWriter as _SafeWriter
 import hashlib
 import re
+import tempfile
 import traceback
 from pathlib import Path
 from typing import Any
@@ -322,7 +323,8 @@ def _run_figure_suite(pkg: Path, top_n: int = 10, **_kw) -> dict[str, Any]:
         workbook = None
     _Args.top_n = top_n
     try:
-        rc = render_figures_command(_Args())
+        child_args = _Args()
+        rc = render_figures_command(child_args)
         out = Path(_Args.outdir)
         if rc != 0:
             return {
@@ -333,10 +335,11 @@ def _run_figure_suite(pkg: Path, top_n: int = 10, **_kw) -> dict[str, Any]:
                 "error": f"render_figures_command failed with exit code {rc}; "
                          "inspect child diagnostics under figures_rendered/",
             }
-        figs = list(out.rglob("*.png")) + list(out.rglob("*.svg"))
+        artifacts = child_args._standard_artifacts
         return {
-            "status": "RAN" if rc == 0 and figs else "SKIPPED",
-            "figures": len(figs),
+            "status": "RAN" if artifacts else "SKIPPED",
+            "figures": len(artifacts),
+            "artifacts": artifacts,
             "out": str(out),
             "exit_code": rc,
         }
@@ -557,9 +560,11 @@ def gather_figures(package_dir: str | Path, summary: dict) -> dict:
         out = res.get("out")
         if out:
             src_dirs.add(Path(out))
-    for known in ("smoke_figures", "gold_figures", "figures_rendered", "domain_level/figures",
-                  "locus_maps", "domain_level"):
+    for known in ("smoke_figures", "gold_figures", "domain_level/figures", "locus_maps", "domain_level"):
         src_dirs.add(pkg / known)
+    standard_dir = pkg / "figures_rendered"
+    standard_run = (summary.get("sets") or {}).get("figure-suite", {})
+    standard_artifacts = standard_run.get("artifacts", {}) if standard_run.get("status") == "RAN" else {}
 
     def _file_sha256(path: Path) -> str:
         digest = hashlib.sha256()
@@ -572,9 +577,15 @@ def gather_figures(package_dir: str | Path, summary: dict) -> dict:
     copy_failures = []
     seen = set()
     for d in sorted(src_dirs, key=str):
-        if not d.exists() or d.resolve() == gathered_dir.resolve():
+        if d.resolve() == gathered_dir.resolve():
             continue
-        for f in sorted(d.glob("*.png")) + sorted(d.glob("*.svg")):
+        standard = d.resolve() == standard_dir.resolve()
+        if standard:
+            files = [d / name for name in sorted(standard_artifacts)
+                     if Path(name).name == name and Path(name).suffix in {".png", ".svg"}]
+        else:
+            files = sorted(d.glob("*.png")) + sorted(d.glob("*.svg"))
+        for f in files:
             if f.resolve() in seen:
                 continue
             seen.add(f.resolve())
@@ -584,12 +595,28 @@ def gather_figures(package_dir: str | Path, summary: dict) -> dict:
             dest_name = f.name if src_label == "(root)" else f"{src_label.replace('/', '_')}__{f.name}"
             dest = gathered_dir / dest_name
             try:
-                shutil.copy2(f, dest)
-                source_locator = str(rel)
+                if standard:
+                    if f.is_symlink():
+                        raise OSError("standard figure is a symlink")
+                    data = f.read_bytes()
+                    digest = hashlib.sha256(data).hexdigest()
+                    if digest != standard_artifacts[f.name]:
+                        raise OSError("standard figure changed since rendering")
+                    with tempfile.NamedTemporaryFile(dir=gathered_dir, prefix=".gather-", delete=False) as stream:
+                        staged = Path(stream.name)
+                        try:
+                            stream.write(data)
+                            stream.close()
+                            staged.replace(dest)
+                        finally:
+                            staged.unlink(missing_ok=True)
+                else:
+                    shutil.copy2(f, dest)
+                    digest = _file_sha256(dest)
                 rows.append({"figure": dest_name, "source_dir": src_label,
-                             "source_locator": source_locator,
-                             "bytes": f.stat().st_size, "type": f.suffix.lstrip("."),
-                             "sha256": _file_sha256(dest), "state": "CURRENT_GATHER"})
+                             "source_locator": str(rel),
+                             "bytes": dest.stat().st_size, "type": f.suffix.lstrip("."),
+                             "sha256": digest, "state": "CURRENT_GATHER"})
             except OSError as exc:
                 # Gathering is nonblocking, but a produced figure must not disappear
                 # from the handoff without a machine-readable diagnostic.
@@ -706,7 +733,7 @@ def render_all_figures_command(args) -> int:
             _OUT.info('%s', f"  gathered {g['gathered']} figure(s) → {g['figures_dir']}")
             if g["gathered"] != total:
                 _OUT.info('%s', f"    (note: sets self-reported {total}; on-disk gathered count "
-                      f"{g['gathered']} is authoritative)")
+                      f"{g['gathered']} records the copies in the gather index)")
             _OUT.info('%s', f"    manifest: {g['manifest']}")
             if g.get("untracked_or_stale"):
                 emit(f"    WARNING: {g['untracked_or_stale']} untracked/stale figure(s) remain "

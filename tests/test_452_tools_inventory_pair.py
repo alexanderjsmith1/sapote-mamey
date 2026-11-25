@@ -189,3 +189,24 @@ def test_invalid_utf8_manifest_preserves_all_outputs(inventory, args, capsys):
     assert snapshot(gen.ROOT) == before
     assert code == 1
     assert "BUNDLE_CAPABILITIES.md" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mode", [[], ["--check"]], ids=["write", "check"])
+@pytest.mark.parametrize("shape", ["duplicate", "reversed", "only_start", "only_end"])
+def test_invalid_inventory_markers_preserve_both_outputs(inventory, capsys, mode, shape):
+    gen = inventory
+    seed_pair(gen)
+    block = gen.render_manifest_block(gen.collect())
+    malformed = {
+        "duplicate": block + "\n" + block,
+        "reversed": gen.END + "\nUser-maintained text.\n" + gen.START,
+        "only_start": gen.START,
+        "only_end": gen.END,
+    }[shape]
+    text = gen.MANIFEST.read_text(encoding="utf-8").replace(block, malformed)
+    gen.MANIFEST.write_text(text, encoding="utf-8")
+    before = snapshot(gen.ROOT)
+
+    assert gen.main(mode) == 1
+    assert snapshot(gen.ROOT) == before
+    assert "expected one ordered inventory marker pair" in capsys.readouterr().out

@@ -65,3 +65,49 @@ def test_primary_route_second_run_does_not_overwrite(tmp_path):
     assert second.returncode == 2
     assert out.read_bytes() == written
     assert not list(tmp_path.glob(".report.pdf.*.tmp"))
+
+
+@pytest.mark.skipif(importlib.util.find_spec("reportlab") is None, reason="primary renderer needs reportlab")
+def test_primary_receipt_binds_pdf_after_transfer(tmp_path):
+    import hashlib
+    import json
+    import shutil
+
+    md = _md(tmp_path)
+    pdf = tmp_path / "result.pdf"
+    result = _run(md, pdf)
+    assert result.returncode == 0, result.stderr
+    receipt = pdf.with_suffix(".resource_bindings.json")
+    transfer = tmp_path / "recipient"
+    transfer.mkdir()
+    shutil.copy2(pdf, transfer)
+    shutil.copy2(receipt, transfer)
+    expected = json.loads((transfer / receipt.name).read_text())
+    assert expected["renderer"] == "reportlab"
+    assert expected["output_pdf_locator"] == pdf.name
+    assert expected["conversion_count"] == 0
+    assert str(tmp_path) not in json.dumps(expected)
+    received = transfer / expected["output_pdf_locator"]
+    assert hashlib.sha256(received.read_bytes()).hexdigest() == expected["output_pdf_sha256"]
+    received.write_bytes(received.read_bytes() + b"\nChanged synthetic transfer")
+    assert hashlib.sha256(received.read_bytes()).hexdigest() != expected["output_pdf_sha256"]
+
+
+def test_fallback_receipt_identifies_final_sibling_pdf(tmp_path):
+    import hashlib
+    import json
+
+    work = tmp_path / "scratch"
+    work.mkdir()
+    draft = work / "draft.pdf"
+    draft.write_bytes(b"%PDF synthetic publication fixture")
+    out = tmp_path / "recipient" / "report.pdf"
+    receipt = out.with_suffix(".resource_bindings.json")
+    completed = subprocess.run([sys.executable, str(ROOT / "tools/publish_pdf_fallback_pair.py"),
+                                str(work), str(draft), str(out), str(receipt)],
+                               capture_output=True, text=True)
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(receipt.read_text())
+    assert payload["renderer"] == "pandoc-xelatex"
+    assert payload["output_pdf_locator"] == out.name
+    assert hashlib.sha256((receipt.parent / payload["output_pdf_locator"]).read_bytes()).hexdigest() == payload["output_pdf_sha256"]

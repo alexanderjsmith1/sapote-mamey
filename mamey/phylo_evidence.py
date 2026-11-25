@@ -253,7 +253,8 @@ def _outgroup_row(path: Path, ingroup_taxon: str, tree_scope: str, outgroup_tip:
         _fail("PHYLO_OUTGROUP_REGISTRY_INVALID", "required columns missing")
     matches = [row for row in reader
                if row["ingroup_taxon"].casefold() == ingroup_taxon.casefold()
-               and row["tree_scope"].casefold() == tree_scope.casefold()]
+               and row["tree_scope"].casefold() == tree_scope.casefold()
+               and not row["status"].strip().upper().startswith("REJECTED")]
     locked = [row for row in matches if row["status"] == "LOCKED"]
     selected = locked if locked else matches
     if len(selected) != 1:

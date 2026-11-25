@@ -1,10 +1,10 @@
 # Read release and validation records
 
-This page tells you which file answers which release question. You do not run anything here.
+Use these records to identify the archive you received and see which tests were recorded for it.
 
 **Which version do I have?** Open the first lines of [RELEASE_MANIFEST](../RELEASE_MANIFEST.md). They give the bundle version, the engine version and the build stamp. The `bundle_version` in [`pyproject.toml`](../pyproject.toml) is the authority if the two ever differ.
 
-**Was it tested?** The manifest records the test counts of the source tree named in its title. Check that the version in that title matches the version you hold. A candidate built by applying patches to an earlier archive can still carry that archive's manifest and test counts, and those counts say nothing about the candidate's bytes. The manifest also does not cover files you edited later. To test your own copy, see [CONTRIBUTING](../CONTRIBUTING.md).
+**Was it tested?** The manifest summarizes tests recorded at the cut. Check the build stamp as well as the version. The source-tree and extracted-archive suites can have different counts and flags. Use the selected seal receipt and the logs it identifies to tell them apart. A candidate built by applying patches to an earlier archive can still carry that archive's manifest and test counts, and those counts say nothing about the candidate's bytes. The manifest also does not cover files you edited later. To test your own copy, see [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Where each record lives
 
@@ -23,9 +23,10 @@ A file title, a changelog line or a PASS row in a record does not authorize a re
 ## Check an archive you received
 
 1. Open [RELEASE_MANIFEST](../RELEASE_MANIFEST.md). Note the version and the artifact status line.
-2. Compute the SHA-256 of the archive file and compare it with the hash in the seal record that came with it. A seal is a separate `SEAL_RECEIPT.json` that holds the archive hash. The manifest is not a seal.
-3. If the seal record or the test logs are missing, treat the archive as unchecked. Say so.
-4. After you edit any file, the manifest's test results no longer cover it. Keep the original records unchanged. Do not edit a PASS count.
+2. Use the seal receipt selected for that build. It may have a versioned filename. Compare the archive's filename, byte count and SHA-256 with the receipt. Record whether they match.
+3. Use `SOURCE_CHECKSUMS_SHA256.txt` to compare listed files in an extracted copy with their recorded hashes. This checks the listed files in the copy. Keep the archive and its separate receipt for archive identity.
+4. Check the source-tree and extracted-archive outcomes separately. If the logs are unavailable, report the recorded results as receipt claims and say that you could not verify them from the logs. If the seal receipt is unavailable, report that archive identity could not be checked against it.
+5. When you edit the extracted tree, keep the original manifest and seal receipt as historical evidence. Test the edited copy before presenting its results.
 
 ## Generated files
 

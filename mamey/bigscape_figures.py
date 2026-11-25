@@ -83,8 +83,8 @@ def _strain_token_match(basename, strain):
 
     bigscape_prep names region files "<strain>_<contig>.regionNN.gbk". A bare substring
     test bleeds — "AS-XXX" would match "AS-XXX_...". Anchoring on '_' boundaries prevents
-    that while still matching a token embedded in a longer prefix (e.g. "SID8374" inside
-    "Streptomyces_sp._SID8374_...").
+    that while still matching a token embedded in a longer prefix (e.g. "QUERY42" inside
+    "Streptomyces_sp._QUERY42_...").
     """
     # v9.7.371 fix: the SQL prefilter (LIKE %strain%) that calls this is case-insensitive by
     # default (SQLite ASCII LIKE), but this token check was case-sensitive -- a caller/on-disk

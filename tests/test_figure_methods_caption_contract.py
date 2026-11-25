@@ -59,3 +59,42 @@ def test_defaults_do_not_assert_unverified_procedures_or_taxonomic_certainty(hel
 def test_unknown_workflow_fails_in_both_reader_and_operator_interfaces(helper):
     with pytest.raises(KeyError): helper.caption("unknown_workflow")
     with pytest.raises(KeyError): helper.operator_notes("unknown_workflow")
+
+
+
+@pytest.mark.parametrize(
+    "arguments, status",
+    [([], 0), (["gtotree_coregenome"], 0), (["--help"], 0), (["unknown_workflow"], 2)],
+)
+def test_standalone_cli_drafts_without_probing_live_versions(
+    monkeypatch, capsys, arguments, status,
+):
+    import runpy
+    import shutil
+    import subprocess
+    import sys
+    from types import SimpleNamespace
+
+    script = ROOT / "tools/figure_methods.py"
+    monkeypatch.syspath_prepend(str(script.parent))
+    monkeypatch.setattr(sys, "argv", [str(script), *arguments])
+    monkeypatch.setattr(shutil, "which", lambda program: f"/fixture/bin/{program}")
+    calls = []
+
+    def version_probe(command, **kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=0, stdout="synthetic v9.88.77", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", version_probe)
+    with pytest.raises(SystemExit) as exit_status:
+        runpy.run_path(str(script), run_name="__main__")
+    assert exit_status.value.code == status
+    output = capsys.readouterr().out
+    assert calls == []
+    assert "9.88.77" not in output
+    if not arguments or arguments == ["gtotree_coregenome"]:
+        assert output.startswith("Template draft.")
+        assert "against the saved run" in output
+        assert "References:" in output
+    else:
+        assert output.startswith("Usage:")

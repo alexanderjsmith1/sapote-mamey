@@ -48,11 +48,23 @@ The last line says whether to go on. Missing optional tools affect only their ow
 features. [Your first run](01_FIRST_RUN.md#1-check-the-install) lists each ending and what
 it means. To fix a failed core check, see [Install](../INSTALL.md#doctor-scope-and-write-probe).
 
+The ZIP check samples up to five ZIPs in the current directory and looks for region
+filenames. Use `inspect <zip>` on the actual input, including a ZIP stored elsewhere
+or an archive with only whole records. The write probe runs under the program
+folder's `runs/`. For orientation without the probe, use
+`python mamey_run.py start --no-doctor`.
+
 ## Start the run
 
-Follow [Your first run](01_FIRST_RUN.md). It writes to `runs/EXAMPLE/` inside the
-program folder. To choose another location, add `--outdir <folder>` to the `run`
-command; Mamey adds the strain folder beneath it.
+Follow [Your first run](01_FIRST_RUN.md). The default output is `./runs`, relative
+to the folder where you start the command. Mamey creates a folder for the strain
+under that output. For example, with `--strain EXAMPLE --outdir "./runs retry"`,
+look in `./runs retry/EXAMPLE/`. If you pass `--master`, its path is separate.
+Use a separate master workbook if you want the retry to leave the earlier one alone.
 
-For a retry, use a new output folder so you can compare it with the earlier attempt.
-Keep the input ZIP with the finished `Complete_Package.zip`.
+An existing package with files or a saved ZIP ending in `_Complete_Package.zip`
+blocks a repeat run for that strain at the same location. Choose a new output
+folder to compare attempts. If the earlier attempt stopped at input and left only
+refusal receipts in `package/`, retrying there moves those receipts to a numbered
+`package_refused_1/` folder or the next available number. Keep the input ZIP with
+the finished saved ZIP.

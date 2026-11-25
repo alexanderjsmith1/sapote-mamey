@@ -3,7 +3,7 @@
 A companion tool is a separate program that adds evidence to a Mamey run: protein
 searches, cluster families, trees, genome similarity and figures. Mamey is the
 extraction engine in this bundle; see the [glossary](GLOSSARY.md) for other terms.
-A first extraction needs only the core install. Follow
+For a first extraction, use the core install and an antiSMASH result archive. Follow
 [the first-run recipe](reader/01_FIRST_RUN.md), and add a companion only when you need its result.
 
 ## Check what you have
@@ -12,12 +12,13 @@ A first extraction needs only the core install. Follow
 python mamey_run.py doctor --companions
 ```
 
-You should see one row per optional tool with its probe state. A `detected <version>` row means
-a local version probe succeeded; it still says `workflow NOT_ASSESSED`. `WEB_OR_MANUAL_NOT_PROBED`
-and `MANUAL_NOT_PROBED` rows were not checked, which is not the same as missing. Other states, such
-as `MISSING_EXECUTABLE` or `PROBE_NONZERO_EXIT`, say local detection was not established, and those
-rows print an install hint. A tool that is not detected does not fail the check. Install only the
-tools your question needs.
+The summary counts local probes separately from web and manual entries. Each registry entry has
+a row, including antiSMASH, which supplies the input archive. A `detected <version>` row means a
+local version probe succeeded. Workflow readiness remains `NOT_ASSESSED`.
+`WEB_OR_MANUAL_NOT_PROBED` and `MANUAL_NOT_PROBED` leave local installation unassessed.
+`MISSING_EXECUTABLE`, `PROBE_NONZERO_EXIT` and other local failures mean detection was not established.
+Those rows include an install hint. The inventory leaves the core doctor verdict unchanged.
+Use the requirements of your chosen workflow to decide what to install.
 
 Project sites, licenses, Python extras, reference datasets and online services are in
 the [README table](../README.md#tool-downloads-and-licenses).

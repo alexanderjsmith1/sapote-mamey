@@ -8,8 +8,11 @@ start with [Figures start here](FIGURES_START_HERE.md). R and its packages are l
 
 ## Run one
 
-Run from the program folder. The bioassay heatmap takes a summary table, an output prefix, a size
-profile and a title. It writes `<prefix>.svg` and `<prefix>.png`:
+Use [Bioassay Figure Factory](BIOASSAY_FIGURE_FACTORY.md) for a new run with a receipt binding
+its summary and figures. For a direct redraw of an existing, bound summary, run from the program
+folder. The heatmap takes a summary table, an output prefix, a size profile and a title. It writes
+`<prefix>.svg` and `<prefix>.png`. Keep the existing receipt with the summary and record the new image
+hashes after rendering:
 
 ```bash
 Rscript tools/sapote_bioassay_figure.R reviews/EXAMPLE-bioassay/bioassay_summary.tsv \
@@ -17,8 +20,9 @@ Rscript tools/sapote_bioassay_figure.R reviews/EXAMPLE-bioassay/bioassay_summary
 ```
 
 The script stops with a named error such as `BIOASSAY_SUMMARY_SCHEMA` when a required column is
-missing. For the other scripts, the usage line is in the comment at the top of each file in
-`tools/`. Most figures reach these scripts through a Python command, so you rarely call them
+missing. It also refuses two summary rows that would draw in the same cell. For other scripts,
+see the usage comment at the top of each file in `tools/`. Most figures reach these scripts
+through a Python command, so you rarely call them
 directly.
 
 ## Current renderer map
@@ -61,6 +65,9 @@ The Candida and MRSA placement renderer covers only those two assays.
 Switching concise/detailed metadata views changes display, not tree inference.
 Label a 16S placement and a genome-marker tree as their respective channels.
 
+The three direct placement views stamp their PNG and PDF files with the renderer name. A stamp
+failure returns nonzero. Use the saved tree and annotation hashes to bind inputs separately.
+
 For numeric assay strips, the [tree assay track workflow](TREE_ASSAY_TRACK_RENDERING.md)
 uses `build_tree_tracks.py`, `render_tree_one_bar_row.R` and
 `render_tree_bar_groups.R`. It preserves selection receipts and exact tip IDs.
@@ -68,8 +75,9 @@ uses `build_tree_tracks.py`, `render_tree_one_bar_row.R` and
 ## Check the rendered files
 
 Verify the consumed sidecar against its producer hash. Record the R/theme source
-hashes, arguments, library versions and new output hashes. Use a new output prefix. A rerun
-with the same prefix overwrites the earlier files.
+hashes, arguments, library versions and new output hashes. Use a fresh output prefix. Some
+scripts replace files at an existing prefix. Receipt-bound rectangular tree rendering refuses
+existing outputs.
 Inspect the final plot at its intended size, including dense columns and labels.
 
 For gene maps, use `render-figures --figure-set locus-maps` first ([locus map v8](LOCUS_MAP_V8.md)).

@@ -490,11 +490,11 @@ def figures(out, data, rows, cols, colors, cut, by_collection, carr, plt, min_te
             ax.set_xlabel(supplied_axis_label(annotations, 0), fontsize=min_text_pt)
         for ax in axs[:, 0]:
             ax.set_ylabel(supplied_axis_label(annotations, 1), fontsize=min_text_pt)
-        leg = [("public genomes (cluster centroids)", dict(marker="o", ms=3, mfc=REF_COLOR, mec="none")),
+        leg = [("Public genomes (cluster centroids)", dict(marker="o", ms=3, mfc=REF_COLOR, mec="none")),
                ("MIBiG", dict(marker="o", ms=3, mfc=MIBIG_COLOR, mec="none")),
-               (f"closest match below {cut:g}% identity", dict(marker="o", ms=4.5, mfc=MUTED, mec=INK, mew=0.4)),
-               (f"closest match {cut:g}% or more", dict(marker="o", ms=4.5, mfc="white", mec=MUTED, mew=0.8)),
-               ("no identity value", dict(marker="D", ms=3.8, mfc="none", mec=MUTED, mew=0.8))]
+               (f"Closest match below {cut:g}% identity", dict(marker="o", ms=4.5, mfc=MUTED, mec=INK, mew=0.4)),
+               (f"Closest match {cut:g}% or more", dict(marker="o", ms=4.5, mfc="white", mec=MUTED, mew=0.8)),
+               ("No identity value", dict(marker="D", ms=3.8, mfc="none", mec=MUTED, mew=0.8))]
         fig.legend([plt.Line2D([], [], ls="", **kw) for _, kw in leg], [t for t, _ in leg], loc="lower center", ncol=3, fontsize=min_text_pt, frameon=False)
         texts += [t for t, _ in leg]
         fig.tight_layout(rect=(0, 0.11 + 0.02 * (2 - min(nrow, 2)), 1, 1), pad=1.0, h_pad=1.6, w_pad=0.8)

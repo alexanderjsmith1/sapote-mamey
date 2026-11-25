@@ -22,7 +22,7 @@ qc = load("render_qc_text_size_subject", "tools/figure_render_qc.py")
 mtc = load("min_text_text_size_subject", "tools/_min_text_check.py")
 
 
-def make_pdf(path, content, form=None, width_pt=252, height_pt=200):
+def make_pdf(path, content, form=None, width_pt=252, height_pt=200, page_extra=""):
     """Minimal one-page PDF: Helvetica as /F1; optional Form XObject /Fm1 with its own content."""
     objs = ["<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -35,7 +35,7 @@ def make_pdf(path, content, form=None, width_pt=252, height_pt=200):
         xobj = f" /XObject << /Fm1 {len(objs)} 0 R >>"
     objs.append(f"<< /Length {len(content)} >>\nstream\n{content}\nendstream")
     objs[2] = (f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width_pt} {height_pt}] /Resources << /Font << /F1 4 0 R >>{xobj} >> "
-               f"/Contents {len(objs)} 0 R >>")
+               f"/Contents {len(objs)} 0 R {page_extra} >>")
     out, offsets = b"%PDF-1.4\n", []
     for i, o in enumerate(objs, 1):
         offsets.append(len(out)); out += f"{i} 0 obj\n{o}\nendobj\n".encode()
@@ -218,3 +218,51 @@ def test_merged_runs_inside_a_form_compose_the_outer_scale(tmp_path):
 def test_separate_lines_keep_their_own_sizes(tmp_path):
     pdf = make_pdf(tmp_path / "lines.pdf", "BT /F1 1 Tf 4 0 0 4 20 80 Tm (tiny) Tj 8 0 0 8 20 40 Tm (Big) Tj ET")
     assert sorted(mtc.text_sizes(pdf)) == [(4.0, "tiny"), (8.0, "Big")]
+
+
+@pytest.mark.parametrize("extra, expected", [
+    ("/Rotate 90", 9.36),
+    ("/CropBox [0 0 216 288]", 10.4),
+    ("/UserUnit 2", 5.2),
+])
+def test_pdf_geometry_uses_visible_width_and_native_size(tmp_path, extra, expected):
+    pdf = Path(make_pdf(tmp_path / "sample.pdf",
+                        "BT /F1 1 Tf 8 0 0 8 20 80 Tm (label) Tj ET",
+                        width_pt=432, height_pt=240, page_extra=extra))
+    result = mtc.printed_min_text(pdf.read_bytes(), "pdf", 3.9)
+    assert result["smallest_pt"] == expected
+    if extra.startswith("/UserUnit"):
+        assert result["page_width_in"] == 12 and result["drawn_pt"] == 16
+        assert mtc.check(pdf, min_pt=8, width_in=12)["status"] == "PASS"
+
+
+def test_svg_slice_uses_cover_scale():
+    svg = b"<svg width='384px' height='384px' viewBox='0 0 384 192' preserveAspectRatio='xMidYMid slice'><text font-size='10px'>label</text></svg>"
+    assert mtc.printed_min_text(svg, "svg", 4)["smallest_pt"] == 15
+
+
+@pytest.mark.parametrize("svg", [
+    b"<svg width='1e999px'><text font-size='12px'>label</text></svg>",
+    b"<svg viewBox='0 0 384 192'><text font-size='1e999px'>label</text></svg>",
+    b"<svg viewBox='0 0 384 192'><g style='transform:scale(.2)'><text font-size='12px'>label</text></g></svg>",
+    b"<svg viewBox='0 0 384 192'><g transform='rotate(30, 50)'><text font-size='12px'>label</text></g></svg>",
+])
+def test_svg_unresolved_geometry_cannot_be_certified(svg):
+    result = mtc.printed_min_text(svg, "svg", 4)
+    assert result["smallest_pt"] is None and result["reason"]
+
+
+def test_native_width_gate_checks_every_page(tmp_path):
+    from pypdf import PdfWriter
+
+    first = make_pdf(tmp_path / "first.pdf", "BT /F1 10 Tf 20 80 Td (first) Tj ET", width_pt=252)
+    second = make_pdf(tmp_path / "second.pdf", "BT /F1 10 Tf 20 80 Td (second) Tj ET", width_pt=360)
+    writer = PdfWriter()
+    writer.append(first)
+    writer.append(second)
+    joined = tmp_path / "joined.pdf"
+    writer.write(joined)
+
+    result = mtc.check(joined, min_pt=8, width_in=3.5)
+    assert result["status"] == "FAIL"
+    assert result["page_widths_in"] == [3.5, 5]

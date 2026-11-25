@@ -79,7 +79,7 @@ def test_preflight_never_discovers_tools_or_launches_worker(kit, tmp_path, monke
     monkeypatch.setattr(ordinate, "diamond_exe", forbidden)
     before = {p.name: resource.digest(p) for p in kit.iterdir()}
     receipt = tmp_path / "explicit_receipt"
-    result = resource.coordinate(options(kit, preflight=True, resource_receipt_dir=str(receipt)),
+    result = resource.coordinate(options(kit, preflight=True, resource_receipt_dir=str(receipt), min_free_disk_bytes=1),
                                  ROOT / "tools/protein_pcoa_ordinate.py")
     assert result["counts"]["records"] == 4 and result["compute"] == "NOT_EXECUTED"
     assert not (kit / "out_SYNTHETIC_REFERENCE").exists()
@@ -241,7 +241,7 @@ else:
 ''')
     fake.chmod(0o700)
     before = {p.name: p.read_bytes() for p in kit.iterdir()}
-    result = resource.coordinate(options(kit, diamond=str(fake)), ROOT / "tools/protein_pcoa_ordinate.py")
+    result = resource.coordinate(options(kit, diamond=str(fake), min_free_disk_bytes=1), ROOT / "tools/protein_pcoa_ordinate.py")
     out = kit / "out_SYNTHETIC_REFERENCE"
     run_path = out / "RUN_SYNTHETIC_REFERENCE.json"
     monitor = out / "RESOURCE_ATTEMPT/monitored_resource.json"

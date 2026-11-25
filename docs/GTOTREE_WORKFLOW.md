@@ -122,6 +122,10 @@ Keep the executable, HMM and genome hashes with the run.
 
 ## Read the completed tree
 
+For the governed v2 route, alignment discovery checks the current execution receipt and the
+retained genome roster. The bound FASTA must also contain unique tip labels and nonempty
+sequences of equal length.
+
 Compare the expected and retained tips, per-genome marker completeness/redundancy,
 alignment, selected model and inference logs. Investigate unexpected long branches
 with the underlying sequences and assembly records.

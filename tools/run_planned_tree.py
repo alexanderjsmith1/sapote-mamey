@@ -210,15 +210,17 @@ def run(cmd, log, env=None):
 
 
 def _write_status(workdir, status, **fields):
-    """``<workdir>/run_status.json`` — the typed outcome of this run; written on every exit path
-    after the workdir exists so a wrapper can never report a masked success."""
-    payload = {"status": status}
-    payload.update(fields)
+    """Publish a complete status file while preserving any prior receipt."""
+    payload = {"status": status, **fields}
+    target = Path(workdir) / "run_status.json"
     try:
-        with open(os.path.join(workdir, "run_status.json"), "x", encoding="utf-8") as fh:
-            json.dump(payload, fh, indent=2, sort_keys=True)
+        with tempfile.TemporaryDirectory(prefix=".run_status_", dir=workdir) as stage:
+            staged = Path(stage) / target.name
+            staged.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            os.link(staged, target)
     except OSError as exc:
-        fields["run_status_write_error"] = str(exc)  # status could not be persisted; keep it in memory
+        payload["run_status_write_error"] = str(exc)
+        _emit(f"RUN_STATUS_PUBLISH_FAILED: {target}: {exc}", file=sys.stderr)
     return payload
 
 
@@ -858,9 +860,11 @@ def main(argv=None):
         except (OSError, ValueError) as exc:
             _write_status(a.workdir, "EXECUTION_BINDING_DRIFT", detail=str(exc), **base_status)
             return 3
-    _write_status(a.workdir, "DONE", treefile=treefile, contree=completion["contree"], alignment=aln,
-                  support_nodes=completion["support_nodes"], tip_retention=retention["status"],
-                  dropped=retention["dropped"], fastani=ani_out, **ani_fields, **base_status)
+    outcome = _write_status(a.workdir, "DONE", treefile=treefile, contree=completion["contree"], alignment=aln,
+                            support_nodes=completion["support_nodes"], tip_retention=retention["status"],
+                            dropped=retention["dropped"], fastani=ani_out, **ani_fields, **base_status)
+    if "run_status_write_error" in outcome:
+        return 3
     _emit(f"DONE. treefile={treefile}")
     _emit(f"  contree={completion['contree']} (support on {completion['support_nodes']} nodes)")
     _emit(f"  alignment={aln}")
@@ -868,7 +872,7 @@ def main(argv=None):
     if a.signoff:
         _emit("  sign-off gate run (advisory; eyeball the judgment items).")
     if ani_out:
-        _emit(f"  fastANI boundary table={ani_out} (ANI>=95 ~ same species; within ~1% = boundary).")
+        _emit(f"  fastANI comparisons={ani_out}. Review direction and coverage with each value.")
     _emit(f"  log={logp}")
     return 0
 

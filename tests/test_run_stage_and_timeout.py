@@ -15,13 +15,10 @@ def test_with_timeout_raises_on_overrun():
         cli._with_timeout(1, lambda: time.sleep(3))
 
 
-def test_stage_quiet_env(capsys):
-    os.environ["MAMEY_QUIET_STAGES"] = "1"
-    try:
-        cli._stage("should be silent")
-        assert "should be silent" not in capsys.readouterr().err
-    finally:
-        del os.environ["MAMEY_QUIET_STAGES"]
+def test_stage_quiet_env(capsys, monkeypatch):
+    monkeypatch.setenv("MAMEY_QUIET_STAGES", "1")
+    cli._stage("should be silent")
+    assert "should be silent" not in capsys.readouterr().err
 
 
 def test_batch_plan_written(tmp_path):

@@ -14,6 +14,12 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def _bind_tool_import_path(monkeypatch):
+    """Provide tool dependencies independently of earlier tests' imports."""
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
+
+
 # ── A1 / RUN-1: the CLI must import (so `doctor`, `--help`, `--version` run) without openpyxl ──
 def test_a1_cli_imports_with_openpyxl_absent():
     code = ("import sys; sys.modules['openpyxl'] = None; import mamey.cli; print('IMPORT_OK')")
@@ -174,7 +180,9 @@ def test_b3_lint_text_reports_linter_unavailable(monkeypatch):
 @pytest.mark.parametrize("verb", ["assembles", "elaborates", "secretes"])
 def test_cs2_zero_fp_verbs_are_now_production_verbs(verb):
     from mamey.claim_safety_gate import lint_text
-    assert lint_text(f"BGC001 {verb} streptomycin."), verb
+    findings = lint_text(f"BGC001 {verb} streptomycin.")
+    assert any("product-identity overclaim" in finding for finding in findings), verb
+    assert not any("LINTER_UNAVAILABLE" in finding for finding in findings), findings
 
 
 def test_cs2_capacity_phrasing_still_clean():

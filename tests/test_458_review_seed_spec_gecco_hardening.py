@@ -72,7 +72,13 @@ def test_c121_actual_main_final_serialization_failure_keeps_starting(tmp_path,mo
         return real_dump(obj,handle,*args,**kwargs)
     monkeypatch.setattr(seed.json,'dump',interrupted)
     receipt=tmp_path/'actual_main.json'
-    with pytest.raises(OSError):seed.main(['--allow-unseeded','--receipt',str(receipt)])
+    import random
+    random_state = random.getstate()
+    try:
+        with pytest.raises(OSError):
+            seed.main(['--allow-unseeded','--receipt',str(receipt)])
+    finally:
+        random.setstate(random_state)
     assert json.loads(receipt.read_text())['status']=='STARTING'
     assert not list(tmp_path.glob('*.tmp'))
 

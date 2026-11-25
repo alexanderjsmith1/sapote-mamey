@@ -200,6 +200,17 @@ class PortableL0ProgramTests(unittest.TestCase):
         self.assertNotIn("Claude", text)
         self.assertNotIn("Codex", text)
 
+    def test_relocated_evidence_root_with_uri_punctuation(self):
+        renamed = self.evidence.with_name("evidence #1 %23")
+        self.evidence.rename(renamed)
+        original_databases = {path.name: sha(path) for path in renamed.glob("*.sqlite")}
+        result = run(self.root / "config.json", self.root / "manifest.json",
+                     self.root / "spec.json", {"evidence": str(renamed)})
+        self.assertEqual(result["report_rows"], 1)
+        self.assertEqual(result["identity_state_counts"], {"EXACT_ASSEMBLY_NODE_REGION_PROFILE_BOUND": 1})
+        self.assertEqual({path.name: sha(path) for path in renamed.glob("*.sqlite")}, original_databases)
+        self.assertFalse((self.root / "evidence ").exists())
+
     def test_atomic_output_refuses_existing_destination(self):
         run(self.root / "config.json", self.root / "manifest.json", self.root / "spec.json", {})
         with self.assertRaises(FileExistsError):
@@ -272,6 +283,28 @@ class PortableL0ProgramTests(unittest.TestCase):
         report = next((self.root / "outputs" / "roster-run" / "reports").glob("*.md"))
         self.assertIn("Inventory interval: `not carried in roster snapshot`", report.read_text())
         self.assertIn("EXACT_ASSEMBLY_NODE_REGION_PROFILE_BOUND", report.read_text())
+
+        with roster.open(newline="") as handle:
+            original_row = next(csv.DictReader(handle, delimiter="\t"))
+        for alias, reason in [
+            (original_row["source_scoped_bgc_alias"], "duplicate source-scoped BGC alias"),
+            ("", "Blank or duplicate source-scoped BGC alias"),
+            (" " + original_row["source_scoped_bgc_alias"], "Whitespace around source-scoped BGC alias"),
+        ]:
+            with self.subTest(alias=alias):
+                with roster.open("w", newline="") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t")
+                    writer.writeheader()
+                    writer.writerows([original_row, dict(original_row, strain_queue_rank="2",
+                                                          primary_user_locator="NODE_SYNTHETIC_2 / region002",
+                                                          source_scoped_bgc_alias=alias)])
+                manifest["sources"][-1].update(sha256=sha(roster), bytes=roster.stat().st_size)
+                (self.root / "manifest.json").write_text(json.dumps(manifest))
+                spec["output"]["relative_path"] = "ambiguous-roster"
+                (self.root / "spec.json").write_text(json.dumps(spec))
+                with self.assertRaisesRegex(ValueError, reason):
+                    run(self.root / "config.json", self.root / "manifest.json", self.root / "spec.json", {})
+                self.assertFalse((self.root / "outputs" / "ambiguous-roster").exists())
 
     def test_missing_exact_region_is_a_visible_draft_hold(self):
         spec = json.loads((self.root / "spec.json").read_text())

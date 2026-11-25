@@ -65,3 +65,24 @@ def test_missing_issue_log_preserves_manifest_fallback(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps({"issues": ["recorded warning"]}))
     text = write_open_me_first(tmp_path).read_text()
     assert "<td>Recorded pipeline issues</td><td>1</td>" in text
+
+
+
+@pytest.mark.parametrize("priority_key", [None, "top_bgc_targets", "wet_lab_priorities"])
+def test_analysis_worklist_does_not_infer_mode_b_completion(tmp_path, priority_key):
+    from pathlib import Path
+    from mamey.package_addons import write_analysis_forward
+
+    manifest = {"strain_id": "SYNTH-CASE", "bgc_counts": {"raw": 1}}
+    if priority_key:
+        manifest[priority_key] = ["saved priority marker"]
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    report = Path(write_analysis_forward(str(tmp_path))).read_text(encoding="utf-8")
+    payload = json.loads((tmp_path / "SYNTH-CASE_analysis_forward.json").read_text())
+    assert "Mode B card completion was not checked" in report
+    assert "appears complete" not in report
+    assert "0 / 1 given full Mode B judgment" not in report
+    assert payload["judgment_status"] == "NOT_CHECKED"
+    assert payload["priority_metadata_present"] is bool(priority_key)
+    assert payload["mode_b_complete"] == 0

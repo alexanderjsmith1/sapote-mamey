@@ -1,4 +1,4 @@
-# Current Docs Index — v9.7.465 · engine 1.9.181 · build 20261110v97465a
+# Current Docs Index — v9.7.466 · engine 1.9.182 · build 20261124v97466a
 
 Each listed entry starts with its status. The status is `current` (follow it for new work), `reference` (background, specifications or dated examples; check current code before relying on a number) or `experimental` (report-only, not a release gate).
 

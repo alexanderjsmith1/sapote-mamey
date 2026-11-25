@@ -31,16 +31,15 @@ import csv, glob, os, tempfile, zipfile
 from pathlib import Path
 
 from .packaging import _package_files_fail_closed, _zip_compression
+from .triage_selection import select_triage_board
 
 
 def _crosswalk_path(package_dir: Path) -> Path | None:
-    m = sorted(package_dir.glob("*_2b_bgc_crosswalk.csv"))
-    return m[0] if m else None
-
-
-def _triage_path(package_dir: Path) -> Path | None:
-    m = sorted(package_dir.glob("*_4_triage_board.csv"))
-    return m[0] if m else None
+    matches = sorted(package_dir.glob("*_2b_bgc_crosswalk.csv"))
+    if len(matches) > 1:
+        names = ", ".join(path.name for path in matches)
+        raise ValueError(f"AMBIGUOUS_HANDOFF_CROSSWALKS: {names}")
+    return matches[0] if matches else None
 
 
 def _bgc_to_source_gbk(package_dir: Path) -> dict[str, str]:
@@ -54,41 +53,54 @@ def _bgc_to_source_gbk(package_dir: Path) -> dict[str, str]:
             src = (row.get("source_gbk") or "").strip()
             bid = (row.get("bgc_id") or "").strip()
             if bid and src:
-                out[bid] = Path(src).name
-    return out
+                locator = Path(src).as_posix()
+                if bid in out and out[bid] != locator:
+                    raise ValueError("HANDOFF_CROSSWALK_MAPPING_CONFLICT: a repeated alias names different source files")
+                out[bid] = locator
+    return {alias: Path(locator).name for alias, locator in out.items()}
 
 
 def _top_n_bgcs(package_dir: Path, n: int) -> list[str]:
     """Top-N BGC_IDs by triage Corrected_rank (ascending; rank 1 first), falling back to raw
     Rank only when Corrected_rank is absent (e.g. an older package)."""
-    tb = _triage_path(package_dir)
+    tb = select_triage_board(package_dir)
     if not tb:
         return []
     rows = []
-    with tb.open(newline="", encoding="utf-8") as fh:
-        reader = csv.DictReader(fh)
-        # DREL-035: a present-but-blank Corrected_rank marks an engine-excluded row
-        # (the rule compile_report.py applies). Raw Rank is used only when the column
-        # is absent, as in a legacy package; excluded rows never compete on raw Rank.
-        has_corrected = "Corrected_rank" in (reader.fieldnames or [])
-        for row in reader:
-            bid = (row.get("BGC_ID") or "").strip()
-            # v9.7.371 fix: was Rank-first. Rank is the raw score-sorted position over ALL BGCs
-            # including standing-rule-excluded/primary-metabolism rows; Corrected_rank is the
-            # sequential rank over rows that survived exclusion (excluded rows get
-            # corrected_rank=None -> ""). Every other consumer of these two columns in this
-            # codebase checks Corrected_rank first (blastp_autoharness.py, compile_report.py,
-            # locus_map.py, modeb_template_emitter.py, package_addons.py, report_card.py,
-            # strain_modeb.py, session_resume.py, widget_deliverable.py) -- this file alone had
-            # it backwards, so an excluded/downgraded BGC with a high raw Rank could win the sort
-            # and ship as a "top-N lead" region GBK while a genuine top lead was omitted.
-            rank = (row.get("Corrected_rank") if has_corrected else row.get("Rank")) or ""
-            try:
-                rk = float(rank)
-            except (TypeError, ValueError):
-                continue
-            if bid:
-                rows.append((rk, bid))
+    seen = set()
+    try:
+        with tb.open(newline="", encoding="utf-8-sig") as fh:
+            reader = csv.DictReader(fh, strict=True)
+            # DREL-035: a present-but-blank Corrected_rank marks an engine-excluded row
+            # (the rule compile_report.py applies). Raw Rank is used only when the column
+            # is absent, as in a legacy package; excluded rows never compete on raw Rank.
+            has_corrected = "Corrected_rank" in (reader.fieldnames or [])
+            for row in reader:
+                bid = (row.get("BGC_ID") or "").strip()
+                if None in row or any(value is None for value in row.values()):
+                    raise ValueError("TRIAGE_BOARD_INVALID_ROWS: resolve malformed triage rows before selecting top-N")
+                if bid:
+                    if bid in seen:
+                        raise ValueError("TRIAGE_BOARD_REPEATED_ALIASES: resolve repeated aliases before selecting top-N")
+                    seen.add(bid)
+                # v9.7.371 fix: was Rank-first. Rank is the raw score-sorted position over ALL BGCs
+                # including standing-rule-excluded/primary-metabolism rows; Corrected_rank is the
+                # sequential rank over rows that survived exclusion (excluded rows get
+                # corrected_rank=None -> ""). Every other consumer of these two columns in this
+                # codebase checks Corrected_rank first (blastp_autoharness.py, compile_report.py,
+                # locus_map.py, modeb_template_emitter.py, package_addons.py, report_card.py,
+                # strain_modeb.py, session_resume.py, widget_deliverable.py) -- this file alone had
+                # it backwards, so an excluded/downgraded BGC with a high raw Rank could win the sort
+                # and ship as a "top-N lead" region GBK while a genuine top lead was omitted.
+                rank = (row.get("Corrected_rank") if has_corrected else row.get("Rank")) or ""
+                try:
+                    rk = float(rank)
+                except (TypeError, ValueError):
+                    continue
+                if bid:
+                    rows.append((rk, bid))
+    except (OSError, UnicodeError, csv.Error) as exc:
+        raise ValueError(f"TRIAGE_BOARD_UNREADABLE: {tb.name} ({type(exc).__name__})") from exc
     rows.sort(key=lambda t: t[0])
     return [bid for _, bid in rows[:n]]
 
@@ -124,7 +136,7 @@ def build_handoff(package_dir: str | Path, input_zip: str | Path | None,
 
     wanted_basenames: set[str] | None = None  # None => all region GBKs
     selected_bgcs: list[str] = []
-    if top_n is not None and input_zip is not None:
+    if top_n is not None and input_zip is not None and Path(input_zip).is_file():
         selected_bgcs = _top_n_bgcs(package_dir, top_n)
         xmap = _bgc_to_source_gbk(package_dir)
         wanted_basenames = {xmap[b] for b in selected_bgcs if b in xmap}
@@ -139,11 +151,21 @@ def build_handoff(package_dir: str | Path, input_zip: str | Path | None,
             note = f"input_zip not found ({input_zip}); shipping package-only handoff (no online BLASTp)."
         else:
             with zipfile.ZipFile(input_zip) as z:
+                seen_names = set()
+                wanted_keys = {name.casefold() for name in wanted_basenames} if wanted_basenames is not None else None
                 for info in z.infolist():
                     name = Path(info.filename).name
-                    if ".region" in name and name.endswith(".gbk"):
-                        if wanted_basenames is None or name in wanted_basenames:
-                            region_gbks.append((name, z.read(info.filename)))
+                    key = name.casefold()
+                    if info.is_dir() or ".region" not in key or not key.endswith(".gbk"):
+                        continue
+                    if wanted_keys is not None and key not in wanted_keys:
+                        continue
+                    if key in seen_names:
+                        raise ValueError(f"HANDOFF_REGION_BASENAME_AMBIGUOUS: {name}")
+                    seen_names.add(key)
+                    if (".region" in name and name.endswith(".gbk")
+                            and (wanted_basenames is None or name in wanted_basenames)):
+                        region_gbks.append((name, z.read(info)))
     else:
         note = "no input_zip supplied; package-only handoff (triage/skeletons OK, online BLASTp will not run)."
 

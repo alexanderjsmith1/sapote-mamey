@@ -126,6 +126,33 @@ def _reimport():
                 pass
 
 
+
+@pytest.fixture(autouse=True)
+def _isolated_registry_state(monkeypatch):
+    import sys
+    import mamey
+    names = ("mamey.source_scans", "mamey.registry_detector", "mamey.registry_schema")
+    absent = object()
+    modules = {name: sys.modules.get(name, absent) for name in names}
+    attributes = {name: getattr(mamey, name.rsplit(".", 1)[1], absent) for name in names}
+    monkeypatch.setenv("MAMEY_DISABLE_REGISTRY_DETECTOR", "0")
+    _reimport()
+    try:
+        yield
+    finally:
+        for name in names:
+            if modules[name] is absent:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = modules[name]
+            attribute = name.rsplit(".", 1)[1]
+            if attributes[name] is absent:
+                if hasattr(mamey, attribute):
+                    delattr(mamey, attribute)
+            else:
+                setattr(mamey, attribute, attributes[name])
+
+
 @pytest.mark.skipif(not ZIP.exists(), reason="smoke_antismash_small.zip fixture is stripped from the analysis-free tier")
 @_needs_registry
 def test_end_to_end_parity_registry_vs_fallback():

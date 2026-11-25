@@ -1,6 +1,10 @@
 """Library progress lines moved from print to the engine logger (mamey.logging_setup) stay byte-identical and still follow a
 swapped sys.stdout (pytest capture, contextlib.redirect_stdout), the way print did."""
 import contextlib
+import logging
+
+import pytest
+from mamey import logging_setup
 import importlib
 import io
 import re
@@ -8,6 +12,30 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging_configuration(monkeypatch):
+    root = logging.getLogger("mamey")
+    handlers = tuple(root.handlers)
+    level, propagate = root.level, root.propagate
+    configured = logging_setup._configured
+    monkeypatch.setenv("MAMEY_LOG", "info")
+    try:
+        yield
+    finally:
+        for handler in tuple(root.handlers):
+            root.removeHandler(handler)
+            if handler not in handlers:
+                handler.close()
+        for handler in handlers:
+            root.addHandler(handler)
+            if handler.get_name() is not None:
+                handler.set_name(handler.get_name())
+        root.setLevel(level)
+        root.propagate = propagate
+        logging_setup._configured = configured
+
 
 
 def _fresh_logger(name):

@@ -46,7 +46,7 @@ def test_invalid_site(tmp_path,column,value,error):
 
 
 def test_shapefile_local(tmp_path):
-    import shapefile
+    shapefile = pytest.importorskip("shapefile")
     p=tmp_path/'base.shp'
     with shapefile.Writer(str(p)) as w:
         w.field('name','C');w.poly([[[19,9],[19,13],[22,13],[22,9],[19,9]]]);w.record('Synthetic')

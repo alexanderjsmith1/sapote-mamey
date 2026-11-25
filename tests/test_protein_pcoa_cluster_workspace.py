@@ -23,7 +23,7 @@ spec.loader.exec_module(ordinate)
 @pytest.fixture
 def safe_root():
     # A test-owned POSIX scratch child, independent of pytest's possibly spaced basetemp.
-    with tempfile.TemporaryDirectory(prefix="synthetic-pcoa-", dir=Path("/tmp").resolve()) as path:
+    with tempfile.TemporaryDirectory(prefix="synthetic-pcoa-", dir=Path(tempfile.gettempdir()).resolve()) as path:
         yield Path(path).resolve()
 
 

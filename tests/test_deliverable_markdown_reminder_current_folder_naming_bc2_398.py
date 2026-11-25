@@ -29,7 +29,9 @@ def _reload_hook(monkeypatch, base):
     """The hook module computes BASE at import time from an env var; reload after setting it."""
     monkeypatch.delenv("SAPOTE_PATCH_FOLDER", raising=False)
     monkeypatch.setenv("SAPOTE_WORKSPACE_ROOT", str(base))
-    sys.modules.pop("deliverable_markdown_reminder", None)
+    # Restore the original cache entry after the temporary-workspace test.
+    monkeypatch.setitem(sys.modules, "deliverable_markdown_reminder", None)
+    monkeypatch.delitem(sys.modules, "deliverable_markdown_reminder")
     import deliverable_markdown_reminder as dmr
     return dmr
 

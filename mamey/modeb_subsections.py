@@ -409,7 +409,7 @@ def biosynthetic_features(pkg, bgc_id) -> str:
 
 def _fmt_authors(authors: str) -> str:
     """First three authors + 'et al.' — a compact but real author list for the citation."""
-    if not authors:
+    if not isinstance(authors, str) or not authors.strip():
         return "[authors n/a]"
     names = [a.strip() for a in authors.split(",") if a.strip()]
     if len(names) <= 3:
@@ -427,7 +427,7 @@ def _citation(r: dict) -> str:
 def _description(r: dict) -> str:
     ab = (r.get("abstract", "") or "").strip()
     if not ab:
-        return "*(no abstract in export; title-level context — full record by PMID in `_corpus/`).*"
+        return "*(title-level context from the local export. The abstract was unavailable.)*"
     ab = _re.sub(r"^(Background|Introduction|Abstract|Objective[s]?)\s*:?\s*", "", ab)
     sents = _re.split(r"(?<=[.!?])\s+", ab)
     snip = " ".join(sents[:2])
@@ -435,18 +435,22 @@ def _description(r: dict) -> str:
 
 
 def literature_citations(pkg, bgc_id, max_cites: int = 10) -> str:
-    """Up to `max_cites` (≤10) full PubMed citations matched to THIS BGC's warhead classes + genus,
-    drawn from the in-bundle corpus (`data/literature/_corpus/`). Each = full citation + a short
-    description. CLAIM CEILING: class/genus-KEYWORD-matched literature CONTEXT — NOT evidence this
-    BGC makes these compounds; similarity/keyword match only; judgment deferred. Degrades to empty
-    if the corpus is purged (public tier)."""
+    """Format local, keyword-matched PubMed reference context for the selected locus."""
+    limit = min(max_cites, 10)
+    if limit <= 0:
+        return ""
+    heading = "#### Local literature context"
     try:
         from . import literature_lookup as _ll
-    except Exception:  # noqa: BLE001
-        return ""
+    except ImportError:
+        return heading + "\nLocal literature context was not measured because the reader was unavailable."
     corpus = _ll.load_corpus()
     if not corpus:
-        return ""
+        return heading + f"\nLocal literature context was not measured. Corpus status is `{corpus.state}`."
+    partial_note = (
+        f"The local corpus was partial. The reader skipped {corpus.skipped_rows} unusable row(s)."
+        if corpus.state == "PARTIAL" else ""
+    )
     tri = _rows_for_bgc(_find(pkg, "_4_triage_board.csv"), bgc_id, key="BGC_ID")
     row = tri[0] if tri else {}
     toks = set()
@@ -463,27 +467,36 @@ def literature_citations(pkg, bgc_id, max_cites: int = 10) -> str:
               "hr-t2pks", "ripp", "ripp-like", "hybrid", "other", "nrp-metallophore", "ni-siderophore"}
     terms = {t for t in toks if len(t) >= 4 and t not in _BROAD}
     genus = _genus_of(pkg).lower()
-    if not terms and not genus:
-        return ""
+    lines = [heading]
+    if partial_note:
+        lines.append(partial_note)
+    if not terms:
+        return "\n".join([*lines, "The selected locus supplied no specific class keywords for local matching."])
     scored = []
     for r in corpus.values():
-        blob = (r.get("title", "") + " " + r.get("abstract", "") + " " + " ".join(r.get("queries", []))).lower()
-        matched = [t for t in terms if t in blob]
-        if not matched:
+        record_text = (r.get("title", "") + " " + r.get("abstract", "")).lower()
+        saved_queries = " ".join(r.get("queries", [])).lower()
+        text_terms = {term for term in terms if term in record_text}
+        query_terms = {term for term in terms if term in saved_queries} - text_terms
+        if not (text_terms or query_terms):
             continue
-        gbonus = 1 if (genus and genus in blob) else 0
-        yr = int(r["year"]) if str(r.get("year", "")).isdigit() else 0
-        scored.append((len(matched) + gbonus, yr, r, matched))
+        genus_bonus = int(bool(genus and (genus in record_text or genus in saved_queries)))
+        year = str(r.get("year", ""))
+        rank_year = int(year) if _re.fullmatch(r"[0-9]{4}", year) else 0
+        scored.append((len(text_terms | query_terms) + genus_bonus, rank_year, r, text_terms, query_terms))
     if not scored:
-        return ""
-    scored.sort(key=lambda x: (-x[0], -x[1]))
-    L = [f"#### Literature citations — top {min(max_cites, len(scored))} refs matched to this BGC's classes",
-         "<!-- gate-safe subsection; class/genus-keyword-matched PubMed CONTEXT from the in-bundle "
-         "corpus. NOT evidence this BGC makes these compounds — similarity/keyword match only; "
-         "full abstracts by PMID in data/literature/_corpus/. Judgment deferred. -->"]
-    for _score, _yr, r, matched in scored[:max(1, min(max_cites, 10))]:
-        L.append(f"- {_citation(r)} *(matched: {', '.join(sorted(set(matched)))})* — {_description(r)}")
-    return "\n".join(L)
+        return "\n".join([*lines, "No local corpus records matched the selected class keywords."])
+    scored.sort(key=lambda hit: (-hit[0], -hit[1]))
+    lines[0] = f"#### Literature citations — top {min(limit, len(scored))} local keyword matches"
+    lines.append("Local keyword matches supply reference context. Locus interpretation remains pending.")
+    for _, _, r, text_terms, query_terms in scored[:limit]:
+        labels = []
+        if text_terms:
+            labels.append("record text: " + ", ".join(sorted(text_terms)))
+        if query_terms:
+            labels.append("saved query tags: " + ", ".join(sorted(query_terms)))
+        lines.append(f"- {_citation(r)} *({' | '.join(labels)})* — {_description(r)}")
+    return "\n".join(lines)
 
 
 def render_for_section(pkg, bgc_id, num: int, guesses_csv: str | None = None) -> str:

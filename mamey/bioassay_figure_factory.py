@@ -778,20 +778,39 @@ def build(config_path: Path) -> dict[str, object]:
         artifacts.append(caption)
         render = bool(config.get("render_with_r", False))
         status = "PASS_DATA_READY_R_NOT_REQUESTED"
+        render_receipt = None
         if render:
             rscript = str(config.get("rscript", "Rscript"))
-            script = Path(__file__).resolve().parents[1] / "tools" / "sapote_bioassay_figure.R"
+            tools = Path(__file__).resolve().parents[1] / "tools"
+            script = tools / "sapote_bioassay_figure.R"
+            theme = tools / "sapote_figure_theme.R"
+            profile = str(config.get("profile", "SINGLE_COLUMN"))
+            title = str(config.get("title", "Bioassay observations"))
+            render_inputs = {
+                "tools/sapote_bioassay_figure.R": script,
+                "tools/sapote_figure_theme.R": theme,
+                summary_path.name: summary_path,
+            }
+            bindings = {name: _sha256_file_with_size(path) for name, path in render_inputs.items()}
             prefix = stage / "bioassay_summary"
-            proc = subprocess.run([rscript, str(script), str(summary_path), str(prefix),
-                                   str(config.get("profile", "SINGLE_COLUMN")),
-                                   str(config.get("title", "Bioassay observations"))],
+            proc = subprocess.run([rscript, str(script), str(summary_path), str(prefix), profile, title],
                                   capture_output=True, text=True)
             if proc.returncode:
                 raise BioassayFigureHold(f"BIOASSAY_R_RENDER_HOLD: {proc.stderr[-500:]}")
+            for name, path in render_inputs.items():
+                if _sha256_file_with_size(path) != bindings[name]:
+                    raise BioassayFigureHold(f"BIOASSAY_R_RENDER_INPUT_CHANGED: {name}")
             graphics = [Path(str(prefix) + suffix) for suffix in (".svg", ".png")]
-            if not all(path.is_file() for path in graphics):
-                raise BioassayFigureHold("BIOASSAY_R_RENDER_HOLD: renderer did not emit SVG and PNG")
-            artifacts.extend(graphics); status = "PASS_FIGURE_FACTORY_RENDERED"
+            if any(path.is_symlink() or not path.is_file() or path.stat().st_size == 0 for path in graphics):
+                raise BioassayFigureHold("BIOASSAY_R_RENDER_HOLD: renderer did not emit nonempty SVG and PNG files")
+            render_receipt = {
+                "profile_argument": profile,
+                "title_argument": title,
+                "inputs": [{"logical_locator": name, "sha256": digest, "bytes": size}
+                           for name, (digest, size) in bindings.items()],
+            }
+            artifacts.extend(graphics)
+            status = "PASS_FIGURE_FACTORY_RENDERED"
         receipt = {
             "schema_version": SCHEMA, "figure_kind": FIGURE_KIND, "status": status,
             "input": {"logical_locator": locator, "sha256": actual, "bytes": len(source_data)},
@@ -803,6 +822,8 @@ def build(config_path: Path) -> dict[str, object]:
             receipt["rulings"] = rulings_input
         if inventory_input is not None:
             receipt["column_inventory"] = inventory_input
+        if render_receipt is not None:
+            receipt["render"] = render_receipt
         receipt_path = stage / "bioassay_figure_factory_receipt.json"
         receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         stage.replace(output)

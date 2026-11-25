@@ -48,3 +48,83 @@ def test_receipt_metric_conflict_and_stale_input_fail_closed(tmp_path: Path) -> 
     caption.write_text("Nucleotide ANI was 95.1% after editing.", encoding="utf-8")
     with pytest.raises(ani.CaptionMetricError, match="ANI_INPUT_HASH_MISMATCH"):
         ani.check_caption_or_table(caption, receipt)
+
+
+@pytest.mark.parametrize("receipt_for_replacement", [False, True])
+def test_receipt_is_bound_to_the_only_input_snapshot(tmp_path, monkeypatch, receipt_for_replacement):
+    caption = tmp_path / "caption.txt"
+    original = b"ANI was 95%.\r\n"
+    replacement = b"ANI was 91%.\r\n"
+    caption.write_bytes(original)
+    receipt_hash = hashlib.sha256(replacement if receipt_for_replacement else original).hexdigest()
+    receipt = _receipt(tmp_path / "receipt.json", caption, "nucleotide_ANI", input_sha256=receipt_hash)
+    read_bytes = Path.read_bytes
+    read_text = Path.read_text
+    reads = []
+
+    def read_then_replace(path, read, *args, **kwargs):
+        contents = read(path, *args, **kwargs)
+        if path == caption:
+            reads.append(path)
+            if len(reads) == 1:
+                caption.write_bytes(replacement)
+        return contents
+
+    monkeypatch.setattr(Path, "read_bytes", lambda path: read_then_replace(path, read_bytes))
+    monkeypatch.setattr(Path, "read_text", lambda path, *a, **kw: read_then_replace(path, read_text, *a, **kw))
+    if receipt_for_replacement:
+        with pytest.raises(ani.CaptionMetricError, match="ANI_INPUT_HASH_MISMATCH"):
+            ani.check_caption_or_table(caption, receipt)
+        return
+    result = ani.check_caption_or_table(caption, receipt)
+    assert reads == [caption]
+    assert result["boundary_values_pct"] == [95.0]
+    assert result["input_sha256"] == hashlib.sha256(original).hexdigest()
+    assert read_bytes(caption) == replacement
+
+
+@pytest.mark.parametrize("token", ["-5%", "−5%", "1000%", "1e3%", "1,000%", "95,1%"])
+def test_caption_rejects_out_of_range_percent_tokens(tmp_path, token):
+    caption = tmp_path / "caption.txt"
+    caption.write_text(f"ANI was {token}.", encoding="utf-8")
+    receipt = _receipt(tmp_path / "receipt.json", caption, "nucleotide_ANI")
+    with pytest.raises(ani.CaptionMetricError, match="ANI_VALUE_INVALID"):
+        ani.check_caption_or_table(caption, receipt)
+
+
+def test_caption_accepts_leading_decimal_percent_without_rescaling(tmp_path):
+    caption = tmp_path / "caption.txt"
+    caption.write_text("ANI was .95%.", encoding="utf-8")
+    receipt = _receipt(tmp_path / "receipt.json", caption, "nucleotide_ANI")
+    result = ani.check_caption_or_table(caption, receipt)
+    assert result["values_pct"] == [0.95]
+    assert result["status"] == "NON_BOUNDARY"
+
+
+def test_table_requires_explicit_choice_when_percent_columns_are_ambiguous(tmp_path):
+    table = tmp_path / "table.csv"
+    table.write_text("metric,value,identity_pct\nnucleotide_ANI,0.95,95%\n", encoding="utf-8")
+    path = tmp_path / "receipt.json"
+    receipt = _receipt(path, table, "nucleotide_ANI")
+    with pytest.raises(ani.CaptionMetricError, match="ANI_VALUE_COLUMN_AMBIGUOUS"):
+        ani.check_caption_or_table(table, receipt)
+    receipt = _receipt(path, table, "nucleotide_ANI", value_column="identity_pct")
+    result = ani.check_caption_or_table(table, receipt)
+    assert result["boundary_values_pct"] == [95.0]
+
+
+def test_table_rejects_duplicate_selected_header(tmp_path):
+    table = tmp_path / "table.tsv"
+    table.write_text("metric\tidentity_pct\tidentity_pct\nnucleotide_ANI\t95%\t91%\n", encoding="utf-8")
+    receipt = _receipt(tmp_path / "receipt.json", table, "nucleotide_ANI", value_column="identity_pct")
+    with pytest.raises(ani.CaptionMetricError, match="ANI_VALUE_COLUMN_AMBIGUOUS"):
+        ani.check_caption_or_table(table, receipt)
+
+
+@pytest.mark.parametrize("line", ["nucleotide_ANI,95,97", "nucleotide_ANI"])
+def test_table_rejects_rows_that_do_not_match_header(tmp_path, line):
+    table = tmp_path / "table.csv"
+    table.write_text(f"metric,value\n{line}\nnucleotide_ANI,92\n", encoding="utf-8")
+    receipt = _receipt(tmp_path / "receipt.json", table, "nucleotide_ANI")
+    with pytest.raises(ani.CaptionMetricError, match="ANI_TABLE_INVALID"):
+        ani.check_caption_or_table(table, receipt)

@@ -97,6 +97,28 @@ if (is.finite(locked_edge)) {
   tr$edge.length[.re] <- .short
   root_break <- list(stem_node = tr$edge[.stem, 2], x = .short / 2, label = sprintf("%.2f", locked_edge))
 }
+# .466 GG_TYPE_MARK (TYPE_MARK BEGIN): how the ' (T)' type token of a tip label is drawn. The label data keep the token in
+# every mode (placement_display.py writes it only from record.is_type), so which tips are marked is unchanged.
+#   bracket (default): '(T)' as text, as before.  unicode: the modifier letter T (U+1D40) set inside the line.
+#   superscript: a raised T at the label size (plotmath ^displaystyle), so the 8 pt floor holds; needs GG_ITALIC.
+type_mark <- Sys.getenv("GG_TYPE_MARK", "bracket"); if (!nzchar(type_mark)) type_mark <- "bracket"
+if (!type_mark %in% c("bracket", "superscript", "unicode")) stop("GG_TYPE_MARK_UNKNOWN: ", type_mark)
+if (type_mark == "superscript" && !nzchar(Sys.getenv("GG_ITALIC"))) stop("GG_TYPE_MARK=superscript needs GG_ITALIC (plotmath labels)")
+if (type_mark == "unicode") md$disp <- gsub(" (T)", "\u1d40", md$disp, fixed = TRUE)
+# A plotmath piece of plain text, with every ' (T)' as a superscript T bound to the text before it.
+.type_piece <- function(rest, bold = FALSE, q = function(x) encodeString(as.character(x), quote = '"')) {
+  wrap <- function(x) if (bold) paste0("bold(", q(x), ")") else q(x)
+  if (type_mark != "superscript" || !grepl(" (T)", rest, fixed = TRUE)) return(wrap(rest))
+  parts <- strsplit(paste0(rest, "\001"), " (T)", fixed = TRUE)[[1]]
+  parts[length(parts)] <- sub("\001$", "", parts[length(parts)])
+  e <- ""
+  for (i in seq_along(parts)) {
+    if (nzchar(parts[i])) e <- paste0(e, if (nzchar(e)) "*" else "", wrap(parts[i]))
+    if (i < length(parts)) e <- paste0(if (nzchar(e)) e else '""', "^displaystyle(\"T\")")
+  }
+  e
+}
+# TYPE_MARK END
 md$disp_plain <- md$disp
 # GG_ITALIC: italicise the SPECIES (first two whitespace tokens = Genus species) and leave the
 # bracketed source, the (T) marker and the (accession) upright (owner, 2026-09-08: "species names
@@ -112,7 +134,10 @@ if (nzchar(Sys.getenv("GG_ITALIC"))) {
     it <- paste(w[seq_len(k)], collapse = " ")
     rest <- if (length(w) > k) paste0(" ", paste(w[-seq_len(k)], collapse = " ")) else ""
     e <- paste0(if (bold) "bolditalic(" else "italic(", .q(it), ")")
-    if (nzchar(rest)) e <- paste0(e, "*", if (bold) paste0("bold(", .q(rest), ")") else .q(rest))
+    if (nzchar(rest)) {
+      rp <- .type_piece(rest, bold, .q)   # .466: ' (T)' -> superscript T when GG_TYPE_MARK=superscript
+      e <- if (startsWith(rp, '""^')) paste0(e, substring(rp, 3)) else paste0(e, "*", rp)
+    }
     e
   }
   .bold_focal <- Sys.getenv("GG_FOCAL_FACE", "plain") == "bold"

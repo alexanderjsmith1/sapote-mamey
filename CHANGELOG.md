@@ -1,3 +1,35 @@
+# v9.7.466 — unsealed cut candidate · build 20261124v97466a
+
+Build 20261124v97466a; engine 1.9.182.
+
+Builds on the sealed v9.7.465 (CODE zip, build 20261110v97465a). The engine moves to 1.9.182 because validation outcomes change: a package that validated before can now fail. Scores, ranks and evidence values do not change (docs/ENGINE_LINEAGE.md).
+
+- **Stricter validation.** A manifest without `strain_id`, `mode` or `bgcs` fails validation, where those missing fields used to switch gates off. Bioactivity metadata that the admission rules reject fails the package; typed absence still passes.
+- **Rejected outgroups.** A registry row whose status starts with REJECTED is never selected by the outgroup tools or by phylo evidence. `list` still shows every row.
+- **Byte-stable evidence.** The `kcb_similarity` keys in the evidence-parse JSON are written in sorted order, so reruns give the same bytes. The determinism checker masks every timing form the engine writes.
+- **Deferral check.** One shared rule for sentences that defer work, in `mamey/deferral_check.py`. `tools/deferral_lint.py` uses it, and `verify-guide` and `verify-modeb` report advisory `UNFORCED_DEFERRAL` warnings without changing their exit codes.
+- **seal-package outside the source bundle.** Run from an installed wheel, where `tools/` is missing, it stops with a clear reason.
+- **Bioassay figures.** Tiles say "n.t." only where not-tested is recorded and "no reading" where nothing is on file. Label layouts no longer depend on machine speed. A03 labels near the 0% MRSA row use a fixed row of slots, and A04 labels every isolate with a 16S genus. Opt-in flags turn off A01 bar counts and limit A02 tile labels to n.t.
+- **BLASTp figures and runner.** The by-class figure has no counts in panel titles unless `--title-counts` is given, and its key sits under the bottom names when every panel is labelled. The runner keeps a per-protein ledger, so search state can be counted exactly.
+- **Locus and comparison maps.** Comparison maps draw the partner region that holds the partner genes, where they drew the contig's first region. `--draw-all-accepted` gives every accepted match on a drawn contig its ribbon. Landscape-width maps stack to the landscape page.
+- **Other figures.** Kribbella is magenta, no longer a second green. Protein-space pages draw the lowest-identity tier last. 16S placement trees can mark type strains with a superscript T (`--type-mark`). Chitin panel counts are never crossed by their median line. `build_panel_figure.py` writes print-ready output.
+- **Enzyme catalog.** `--family-extra` adds context for each family, family names are safe on the phone layout, gene moves bind rulings to source identity, and accession descriptors keep their fields together.
+- **Tables, intake and jobs.** The group table and strain labels are guarded, and the group table's class to-do header is back. The title scanner respects word boundaries. The intake run summary says when reference-guided completion was skipped. Heavy jobs queue for one shared build slot.
+- **explain and doctor.** `explain` keeps full issue descriptions and shows the release policy once. `doctor` gives clearer dataset guidance.
+- **Shipped text.** Lane labels and cohort IDs are gone from source comments, tool descriptions and examples. Two tables use American spelling, and the PDF fallback warning is neutral.
+- **validate, seal-package and explain.** `validate` saves its final verdict and the workbook inventory it checked. `validate` and `seal-package` choose the workbook the same way. `explain` shows the saved validation and recovery state, and says it ran no validation itself.
+- **Reports and handoffs.** Report, render and seal share one triage-board selector. An ambiguous board, a repeated alias or an ambiguous crosswalk is held, not guessed. `resume` holds its progress when the triage source is unresolved. A private transfer checks the sender's digest.
+- **Cohort exports and intake.** Cohort exports keep the native region label, count each product label once, hold incomplete inputs and stage CSVs before publishing. Batch intake refuses an empty ZIP selection and reconciles the saved count.
+- **Figure checks.** Figure QC measures text at the printed width and retries figure text it could not read. Captions are checked across line wraps and bound to the images and sidecar that were checked. Figure exports, lead charts and compiled-report figures are bound to the saved run. A PDF rerun keeps its render input, and the artwork inside a compiled PDF is checked.
+- **Gap-rescue maps.** One isolate protein stands for one reference gene. Gap rescue searches with no DIAMOND target limit. Side-by-side tracks follow the reference, and `--face-split-gene` turns the two pieces of a split gene to face each other. Map and protein-space keys start with a capital letter.
+- **Determinism.** The determinism checker runs its two passes under different, recorded hash seeds. `trigger_bgc_counts` keys are written in a fixed order.
+- **More figures and lookups.** Bioassay A01 strip titles can leave out isolate counts, and A06 `n=` labels clear the axis. Tree tips mark type strains with a superscript T. Nearest-type maps pin host colors by name. BioSample accessions are resolved with esearch before efetch. Clade decontamination keeps its temporary BLAST database paths separate from the parent folder.
+- **rggmci packaging.** The standalone README is one page, and the repository example leaves out one unpaired region.
+- **Docs.** The bootstrap command names its Python. The bytecode, import-cleanup and inbox pages are corrected, the citation fields and third-party notices are complete, and the generated Common Mistakes mirror is current.
+- **Tests.** The tree-gate snapshot pins match the gate files, with a test that names any drift. Tests no longer depend on free disk, a dated run folder, pyshp being installed or matplotlib settings left by an earlier test. The live outgroup-registry test follows the rule that rejected rows are never selected.
+- Accretion-justified: mamey/triage_selection.py consolidates package triage-board selection and ambiguity checks across reporting, sealing, rendering, resume, and handoff.
+- Accretion-justified: mamey/deferral_check.py — one shared rule for sentences that defer work, read by tools/deferral_lint.py, verify-guide and verify-modeb, so the three gates cannot drift apart; such a sentence passes only when its paragraph is tagged SERVICE_WAIT, NEEDS_APPROVAL or LAB_LIMIT (owner ruling on unforced deferrals).
+
 # v9.7.465 — unsealed cut candidate · build 20261110v97465a
 
 Build 20261110v97465a; engine 1.9.181.

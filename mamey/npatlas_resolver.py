@@ -110,63 +110,57 @@ def _npatlas_dirs() -> list[Path]:
     return out
 
 
-@functools.lru_cache(maxsize=1)
-def _load_index() -> dict[str, dict[str, Any]]:
-    """name(lower) -> compound record. Union of the shipped NP Atlas add-on references.
-
-    Searches the add-on discovery paths; returns an empty index (graceful no-op) if the add-on
-    isn't installed. A compound may appear under multiple origin organisms; we keep one molecule
-    record per name (structure/formula/class/reference are organism-independent, so any serves).
-    """
-    idx: dict[str, dict[str, Any]] = {}
-    seen_files: set[str] = set()
-    for d in _npatlas_dirs():
-        for fn in _REF_FILES:
-            p = d / fn
-            key = str(p.resolve()) if p.exists() else ""
-            if not key or key in seen_files:
-                continue
-            try:
-                data = json.loads(p.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            seen_files.add(key)
-            for c in data.get("compounds", []):
-                nm = str(c.get("name", "")).strip().lower()
-                if nm and nm not in idx:
-                    idx[nm] = c
-    return idx
-
-
-def consumer_readiness() -> dict[str, Any]:
-    """What this resolver can actually load, read fresh (no process cache).
-
-    Lists the reference files it would use, the number of distinct named compounds they hold, and
-    any file that exists but cannot be parsed. `external_data.status()` reports this beside its own
-    filename probe, which looks for a different (raw) file."""
-    files: list[str] = []
-    unreadable: list[str] = []
-    names: set[str] = set()
+def _reference_contents():
+    """Read each selected reference once, using the same shape checks for all callers."""
     seen: set[str] = set()
-    for d in _npatlas_dirs():
-        for fn in _REF_FILES:
-            p = d / fn
-            if not p.exists():
+    for directory in _npatlas_dirs():
+        for filename in _REF_FILES:
+            path = directory / filename
+            if not path.exists():
                 continue
-            key = str(p.resolve())
+            key = str(path.resolve())
             if key in seen:
                 continue
             seen.add(key)
             try:
-                data = json.loads(p.read_text(encoding="utf-8"))
+                data = json.loads(path.read_text(encoding="utf-8"))
+                records = data.get("compounds") if isinstance(data, dict) else None
+                if not isinstance(records, list) or any(not isinstance(row, dict) for row in records):
+                    raise ValueError("expected a compounds list of objects")
             except (OSError, UnicodeError, ValueError) as exc:
-                unreadable.append(f"{p} ({type(exc).__name__})")
+                yield str(path), None, f"{path} ({type(exc).__name__}: {exc})"
                 continue
-            files.append(str(p))
-            for c in (data.get("compounds", []) if isinstance(data, dict) else []):
-                nm = str(c.get("name", "")).strip().lower() if isinstance(c, dict) else ""
-                if nm:
-                    names.add(nm)
+            yield str(path), records, None
+
+
+def _compound_key(record: dict[str, Any]) -> str:
+    name = record.get("name")
+    return name.strip().lower() if isinstance(name, str) else ""
+
+
+@functools.lru_cache(maxsize=1)
+def _load_index() -> dict[str, dict[str, Any]]:
+    """Index the first valid record for each name in reference lookup order."""
+    index: dict[str, dict[str, Any]] = {}
+    for _, records, _ in _reference_contents():
+        for record in records or ():
+            key = _compound_key(record)
+            if key:
+                index.setdefault(key, record)
+    return index
+
+
+def consumer_readiness() -> dict[str, Any]:
+    """Report usable reference paths and distinct names from a fresh read."""
+    files: list[str] = []
+    unreadable: list[str] = []
+    names: set[str] = set()
+    for path, records, error in _reference_contents():
+        if error:
+            unreadable.append(error)
+            continue
+        files.append(path)
+        names.update(key for record in records if (key := _compound_key(record)))
     return {"files": files, "named_compounds": len(names), "unreadable": unreadable}
 
 

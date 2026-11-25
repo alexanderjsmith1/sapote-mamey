@@ -80,7 +80,7 @@ def _const_key(node):
 
     v9.7.395: evaluates via ast.literal_eval with a hashability guard instead of accepting only
     bare scalar ast.Constant nodes. The old isinstance test silently skipped constant TUPLE keys
-    (`{("AS-1","BGC001"): x, ("AS-1","BGC001"): y}` — an ast.Tuple, not ast.Constant) and
+    (`{("STRAIN_A","BGC001"): x, ("STRAIN_A","BGC001"): y}` — an ast.Tuple, not ast.Constant) and
     negative-number keys (`-1` parses as UnaryOp) — both are real runtime collisions (last
     binding wins, earlier entries vanish) that this gate reported nothing for. literal_eval
     covers every literal form with Python's own semantics; anything non-literal or unhashable

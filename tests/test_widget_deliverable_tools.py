@@ -156,6 +156,8 @@ def test_af_leadboard_widget_api():
     assert callable(m.build_leads)
     assert "src=" not in m.TEMPLATE and "cdn" not in m.TEMPLATE.lower()
     assert "judgment is deferred" in m.TEMPLATE.lower()
+    assert "color = ⚡ priority tier" in m.TEMPLATE
+    assert "colour = ⚡ priority tier" not in m.TEMPLATE
 
 
 def test_split_cards_api():

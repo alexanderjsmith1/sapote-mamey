@@ -25,7 +25,7 @@ sys.stderr only (no print()/emit()), keeping the strict-health print_calls ratch
 EXPERIMENT-SHEETS LAYOUT (--layout experiment-sheets, added v9.7.452). A lab workbook kept as one
 sheet per experiment (or per run of experiments) has no `Isolate Index`. This mode walks every
 sheet (minus any --exclude-sheet pattern) and reads each row that names an AS/SID code:
-  * AS codes are found with a CASE-SENSITIVE pattern (`AS-1`, `AS 1`, `AS1`, `SID-3`), so prose
+  * AS codes are found with a CASE-SENSITIVE pattern (`AS-<n>`, `AS <n>`, `AS<n>`, `SID-<n>`), so prose
     such as "same tube as 9" never becomes a strain. A cell naming several comma- or plus-separated codes
     gives one record per code; `as_cell_raw` keeps the cell.
   * If one of a sheet's first 3 rows is a header (Date / Experiment number / Sample Number /

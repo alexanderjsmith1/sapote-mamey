@@ -58,7 +58,7 @@ def emit(*args, sep=" ", end="\n", file=None, flush=False):
 # 'trimmed' either -- it simply never appears anywhere in the output -- or (b) miscounted
 # as a REFERENCE in the emitted panel TSV, feeding build_phylo_panel.py -> USER APPROVAL ->
 # GToTree/IQ-TREE with a real query genome silently excluded or mislabeled. Reproduced live:
-# a synthetic SID10815 query tip vanished from build_panel()'s entire output (not kept, not
+# a synthetic SID-prefixed query tip vanished from build_panel()'s entire output (not kept, not
 # trimmed, not referenced by any query) under the original AS-only pattern.
 QUERY = re.compile(r'^(AS[-_]\d+|AJS[-_]\d+|SID\d+)', re.I)
 OUTGROUP = re.compile(r'OUTGROUP', re.I)

@@ -81,15 +81,18 @@ of the `mamey/` source. That foreign-cut/source-digest check returns early if
 `BUILD_STAMP.txt` is missing, unreadable or empty; do not infer cache binding in
 that state. Other bytecode and import guards remain.
 
-- **No stamp, or the same stamp with changed source.** The cache is untrusted. A normal launch
-  clears it, recompiles and stamps it again. It prints `UNBOUND_BYTECODE_CLEARED`. If the clear
-  does not take, it stops with `UNBOUND_BYTECODE_REFUSED` and names the folders to remove.
+- **No cache marker, or the same cut with changed source.** The cache is untrusted. If it
+  contains `.pyc` files, a normal launch clears the bytecode before import and prints
+  `UNBOUND_BYTECODE_CLEARED`. If the clear does not take, it stops with
+  `UNBOUND_BYTECODE_REFUSED` and names the folders to remove. Otherwise, the launcher attempts
+  to mark the cache, and later imports can recompile bytecode.
 - **Stamp from a different cut.** The launcher stops with `FOREIGN_BYTECODE_REFUSED`. It clears
   nothing. Re-run with `--purge-bytecode`, or remove the `__pycache__` folders yourself.
-- **`python -B` or `PYTHONDONTWRITEBYTECODE=1` with an unstamped or same-cut changed cache.** The
-  launcher leaves the tree alone and stops with `BYTECODE_WRITES_DISABLED`. Run the command once
-  without `-B`, or add `--purge-bytecode` to clear the cache first. A cache from a different cut
-  still gives `FOREIGN_BYTECODE_REFUSED`.
+- **`python -B` or `PYTHONDONTWRITEBYTECODE=1` with an unstamped or same-cut changed cache.** If
+  untrusted `.pyc` files are present, the launcher leaves the tree alone and stops with
+  `BYTECODE_WRITES_DISABLED`. Run the command once without `-B`, or add `--purge-bytecode` to
+  clear the cache first. If no `.pyc` files are present, this check returns without that refusal
+  or a new cache marker. A cache from a different cut still gives `FOREIGN_BYTECODE_REFUSED`.
 
 `--purge-bytecode` walks the named engine-source trees recursively, including
 non-excluded folders added inside them, and the bundle root's own cache. Top-level

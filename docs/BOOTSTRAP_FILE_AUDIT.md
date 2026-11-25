@@ -1,6 +1,6 @@
 # Bootstrap file audit — generated from bootstrap_contract.yml
 
-Bundle / engine / build: v9.7.465 / 1.9.181 · 20261110v97465a
+Bundle / engine / build: v9.7.466 / 1.9.182 · 20261124v97466a
 
 ## Bootstrap surface contract
 

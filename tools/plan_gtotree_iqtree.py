@@ -848,7 +848,7 @@ def _count_fasta_records(path: Path) -> int | None:
         return None
 
 
-def _fasta_alignment_problem(path: Path, labels_out: list | None = None) -> str:
+def _fasta_alignment_problem(path: Path, labels_out: list | None = None, *, label_token_only: bool = False) -> str:
     """'' when `path` parses as an alignment candidate: every record has a nonblank unique label and
     a nonempty sequence, and all sequences have one length. Otherwise the first problem found."""
     labels: set[str] = set()
@@ -875,6 +875,8 @@ def _fasta_alignment_problem(path: Path, labels_out: list | None = None) -> str:
                     seen_any = True
                     if not label:
                         return "BLANK_LABEL"
+                    if label_token_only:
+                        label = label.split()[0]
                     if label in labels:
                         return f"DUPLICATE_LABEL: {label[:80]}"
                     labels.add(label)
@@ -1040,10 +1042,11 @@ def discover_governed_outputs(run_dir, manifest, admitted):
                 retained.append(label)
             elif role in ("QUERY", "OUTGROUP"):
                 raise ValueError("GOVERNED_REQUIRED_TIP_DROPPED")
-        with alignment.open(encoding="utf-8") as handle:
-            observed_tips = [line[1:].strip().split()[0] for line in handle if line.startswith(">")]
-        if (len(observed_tips) != len(set(observed_tips)) or len(retained) < 2 or
-                set(observed_tips) != set(retained)):
+        observed_tips: list[str] = []
+        alignment_problem = _fasta_alignment_problem(alignment, observed_tips, label_token_only=True)
+        if alignment_problem:
+            raise ValueError(f"GOVERNED_ALIGNMENT_FORMAT: {alignment_problem}")
+        if len(retained) < 2 or set(observed_tips) != set(retained):
             raise ValueError("GOVERNED_ALIGNMENT_MEMBERSHIP")
         candidates, files = [], []
         for path in sorted(p for p in output_root.rglob("*") if p.is_file()):

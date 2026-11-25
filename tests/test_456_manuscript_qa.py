@@ -29,6 +29,37 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "manuscript_qa.py"
 
 
+@pytest.fixture(autouse=True)
+def _restore_tool_logging_state(request):
+    import logging
+    from mamey import logging_setup
+
+    root = logging.getLogger("mamey")
+    plugin = request.config.pluginmanager.get_plugin("logging-plugin")
+    owned = {getattr(plugin, key, None) for key in
+             ("caplog_handler", "report_handler", "log_cli_handler", "log_file_handler")}
+    handlers = tuple(handler for handler in root.handlers if handler not in owned)
+    level, propagate = root.level, root.propagate
+    configured = logging_setup._configured
+    try:
+        yield
+    finally:
+        # Pytest owns its capture handlers and removes them after fixture teardown.
+        for handler in tuple(root.handlers):
+            if handler in owned:
+                continue
+            root.removeHandler(handler)
+            if handler not in handlers:
+                handler.close()
+        for handler in handlers:
+            root.addHandler(handler)
+            if handler.get_name() is not None:
+                handler.set_name(handler.get_name())
+        root.setLevel(level)
+        root.propagate = propagate
+        logging_setup._configured = configured
+
+
 def _tool():
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))

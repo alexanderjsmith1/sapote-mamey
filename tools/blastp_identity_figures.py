@@ -10,6 +10,12 @@ hard-coded genome lists, snapshot paths and rank-1 hits. Same layouts; the input
              all genes in the genome's antiSMASH regions.
   by-class   one panel per class (PKS, NRPS, RiPP, terpene, other): core biosynthetic genes, classed by their own antiSMASH
              rule hit, not by the region's label; a gene with rule hits in two classes is drawn in both.
+             With --group-table, one panel per group instead: a TSV with columns strain, gene and group (one row per gene,
+             other columns ignored) names the genes and their panels, in the order the groups first appear. Any region
+             gene can be listed, not only core genes. --group-label names the grouping in the titles (for example
+             "enzyme category"). A listed gene that is not in its genome's antiSMASH regions is refused. Panel titles
+             give the genes with a hit out of the genes listed. Outputs are named BLASTP_IDENTITY_BY_GROUP*,
+             GENES_WITHOUT_HIT.tsv, and the numbers table's columns are group, genes and genes_with_hit.
 
 Per gene the value is the identity of its top hit (--measure top1) or the mean identity of its top 10 hits (--measure top10,
 the novelty measure the owner ruled on 12 Oct 2026). --db best takes the higher of nr and ClusteredNR per gene (as the bee
@@ -56,6 +62,7 @@ import csv
 import glob
 import hashlib
 import json
+import math
 import re
 import textwrap
 import statistics
@@ -428,7 +435,7 @@ def by_genome(genomes, region, best, colours, measure, db, out: Path, bar_counts
         ax_.text(-0.085 * 7.0 / width, 1.04, L_, transform=ax_.transAxes, fontsize=11, fontweight="bold", va="bottom", ha="left")
     b.set_ylabel("Share of genes", fontsize=8); b.set_ylim(0, 1.24 if bar_counts else 1.0)
     leg_b = b.legend(ncol=4 if width >= 4.5 else 2, fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.47),
-                     title="Identity band", title_fontsize=8)
+                     title="BLASTp identity", title_fontsize=8)
     b.add_artist(leg_b)
     below = {a: [], b: []}
     if len(groups) > 1 and block_labels == "below":
@@ -514,10 +521,29 @@ def _fit_key(fig, place, preferred: int, print_width: float):
         ncol -= 1
 
 
+def _check_class_label_overlap(fig, axes):
+    """Refuse a class page whose strain tick labels enter another panel or its title."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    for ax in axes:
+        for label in ax.get_xticklabels():
+            box = label.get_window_extent(renderer)
+            for other in axes:
+                if other is not ax and (box.overlaps(other.get_window_extent(renderer)) or
+                                        box.overlaps(other.title.get_window_extent(renderer))):
+                    raise ValueError("Strain labels overlap another class panel; shorten labels or split the figure")
+
+
 def _class_page(png: Path, shown, panel_data, groups, xs, order, x, genus, colours, measure, db, print_width, grid,
-                box_counts: bool = True):
-    """Draw one page of class panels (`shown`, in order) and save it as `png` and its PDF. box_counts False leaves out
-    the genes-with-a-hit count above each box (and the title's note about it); the counts stay in the numbers table."""
+                box_counts: bool = True, every_panel_labels: bool = False, group_label: str = "",
+                thin_cell_median: bool = False, point_size: float = 6, title_counts: bool = False):
+    """Draw one page of class panels (`shown`, in order) and save it as `png` and its PDF. Panel titles name the class or
+    group only (no numbers on the plots); title_counts True adds "(n = ... with a hit; median ...)", which <base>_panels.tsv
+    records either way.
+    box_counts False leaves out
+    the genes-with-a-hit count above each box (and the title's note about it); the counts stay in the numbers table.
+    every_panel_labels True writes the strain names under every panel, not only the bottom one, and opens the gap
+    between panels to make room for them."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -530,21 +556,31 @@ def _class_page(png: Path, shown, panel_data, groups, xs, order, x, genus, colou
     # narrowed and the canvas made shorter by the same amount, keeping the figure inside the page.
     ragged = len(shown) % ncols != 0
     height = (8.4 if ragged else 7.4) if ncols == 2 else 3.0 * len(shown) + 1.2
+    hspace = (0.9 if ragged else 0.42) if ncols == 2 else 0.42
+    if every_panel_labels:
+        # rotated strain names (about 0.55 in at 8 pt) under each panel: the same 0.9 gap the ragged grid uses for its
+        # inner names, and the canvas grows by the names' height for every row above the bottom one
+        height += 0.6 * (nrows - 1)
+        hspace = 0.9
     fig, matrix = plt.subplots(nrows, ncols, figsize=(width, height), sharex=True,
-                               gridspec_kw={"hspace": (0.9 if ragged else 0.42) if ncols == 2 else 0.42}, squeeze=False)
+                               gridspec_kw={"hspace": hspace}, squeeze=False)
     axes = list(matrix.flat)[:len(shown)]
     for unused in list(matrix.flat)[len(shown):]:
         unused.set_visible(False)
     bottom_axes = [axes[max(i for i in range(len(axes)) if i % ncols == col)] for col in range(ncols)]
+    title_lines = 1   # lines in the top panel's title; a wrapped one needs more room under the page title
     for k, ax in zip(shown, axes):
-        vals, allv = panel_data[k]
+        vals, allv, listed = panel_data[k]
         for i, s in zip(xs, order):
             v = vals[s]; col = colours[genus[s]]
             if v:
                 if len(v) >= 5:
                     ax.boxplot(v, positions=[i], widths=0.6, showfliers=False, medianprops=dict(color="black"),
                                boxprops=dict(color=col), whiskerprops=dict(color=col), capprops=dict(color=col))
-                ax.scatter([i + stable_jitter((s, k, j), 0.45) for j in range(len(v))], v, s=6, alpha=0.55,
+                elif thin_cell_median and v:
+                    # one to four genes: no box, but a short black line at their median, as wide as a box's median line
+                    ax.hlines(median(v), i - 0.3, i + 0.3, colors="black", lw=1.0, zorder=4)
+                ax.scatter([i + stable_jitter((s, k, j), 0.45) for j in range(len(v))], v, s=point_size, alpha=0.55,
                            color=col, edgecolor="none", zorder=3)
             if box_counts:
                 ax.text(i, 101.5, f"{len(v)}", ha="center", va="bottom", fontsize=8, color="#333")
@@ -553,15 +589,24 @@ def _class_page(png: Path, shown, panel_data, groups, xs, order, x, genus, colou
         if len(groups) > 1:
             ax.axvline(xs[len(groups[0][1])] - 1, color="#999", lw=0.6, ls=":")
         med = f"median {median(allv):.1f}%" if allv else "median unavailable"
-        panel_title = f"{k} core genes (n = {len(allv)} with a hit; {med})"
+        if not title_counts:
+            panel_title = k if group_label else f"{k} core genes"
+        else:
+            panel_title = (f"{k} (n = {len(allv)} of {listed} genes with a hit; {med})" if group_label
+                           else f"{k} core genes (n = {len(allv)} with a hit; {med})")
         if ncols == 2:
             panel_title = textwrap.fill(panel_title, width=max(24, int(width * 4.5)))
+        elif group_label:
+            # group names (for example smCOG names) can be long: wrap at about 0.6 em per character at 10 pt
+            panel_title = textwrap.fill(panel_title, width=max(40, int((0.8 * width * 72) / (0.6 * 10))))
+            if k == shown[0]:
+                title_lines = panel_title.count("\n") + 1
         ax.set_title(panel_title, fontsize=8 if ncols == 2 else 10, loc="left", pad=14)
         ax.set_ylim(15, 101)
         if axes.index(ax) % ncols == 0:
             ax.set_ylabel("Top-10 mean identity (%)" if measure == "top10" else "Identity (%)", fontsize=8.5)
         ax.spines[["top", "right"]].set_visible(False); ax.tick_params(axis="y", labelsize=8)
-    for ax in bottom_axes:
+    for ax in (axes if every_panel_labels else bottom_axes):
         ax.set_xticks(xs); ax.set_xticklabels(order, rotation=90, fontsize=8)
         ax.tick_params(axis="x", labelbottom=True)
         ax.set_xlim(-0.7, x - 0.3)
@@ -569,13 +614,15 @@ def _class_page(png: Path, shown, panel_data, groups, xs, order, x, genus, colou
             t.set_color(colours[genus[strain]])
     handles = _legend_handles(plt, order, genus, colours)
     blocks = len(groups) > 1
-    what = ("Mean identity of the top 10 BLASTp hits of each core biosynthetic gene in the NCBI " if measure == "top10"
-            else "Identity of each core biosynthetic gene to its highest-similarity protein in the NCBI ")
-    title = (f"{what}{DB_WORDS[db]} databases, by the gene's own antiSMASH rule class"
+    unit = "gene" if group_label else "core biosynthetic gene"
+    what = (f"Mean identity of the top 10 BLASTp hits of each {unit} in the NCBI " if measure == "top10"
+            else f"Identity of each {unit} to its highest-similarity protein in the NCBI ")
+    title = (f"{what}{DB_WORDS[db]} databases, by " + (group_label or "the gene's own antiSMASH rule class")
              + (" (numbers above: genes with a hit)" if box_counts else ""))
     # Wrap to the canvas: about 0.6 em per character at 10 pt, starting 7% in from the left edge.
     lines = textwrap.wrap(title, width=max(40, int((0.91 * width * 72) / (0.6 * 10))))
-    fig.subplots_adjust(top=1 - (0.6 + 0.18 * len(lines)) / fig.get_figheight())
+    # a wrapped panel title (group names) needs about 0.17 in more per extra line above the first panel
+    fig.subplots_adjust(top=1 - (0.6 + 0.18 * len(lines) + 0.17 * (title_lines - 1)) / fig.get_figheight())
     if ncols == 2:
         fig.subplots_adjust(left=0.12, right=0.98, bottom=0.20, wspace=0.35)
     fig.text(0.07, 1 - 0.12 / fig.get_figheight(), "\n".join(lines), fontsize=10, va="top")
@@ -586,8 +633,16 @@ def _class_page(png: Path, shown, panel_data, groups, xs, order, x, genus, colou
     if ncols == 2:
         # key hangs below the figure (upper center at y = 0), clear of the block titles under the bottom panels; the
         # tight bounding box at save time takes it in (Moss Fig. S4, 20 Oct: the lower-center key ran into a block title)
+        key_y = -0.01
+        if every_panel_labels:
+            # names under every panel make the canvas taller (height grows per row), so a key fixed at y = -0.01 sits
+            # far below the bottom row's names. Hang it just under the bottom row's names and block labels instead,
+            # so the saved (tight) page has no empty band above the key (Ch4 Fig. S4, 12 Nov: about 1.3 in).
+            r = fig.canvas.get_renderer()
+            key_y = min(ax.get_tightbbox(r).y0 for ax in bottom_axes) / fig.bbox.height - 0.01
+
         def place(n):
-            return fig.legend(handles=handles, ncol=n, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.01),
+            return fig.legend(handles=handles, ncol=n, frameon=False, loc="upper center", bbox_to_anchor=(0.5, key_y),
                               prop={"style": "italic", "size": 8})
         _fit_key(fig, place, min(len(handles), 3), print_width)
     else:
@@ -595,6 +650,11 @@ def _class_page(png: Path, shown, panel_data, groups, xs, order, x, genus, colou
             return axes[-1].legend(handles=handles, ncol=n, frameon=False, loc="upper center",
                                    bbox_to_anchor=(0.5, -0.42 if blocks else -0.3), prop={"style": "italic", "size": 8})
         _fit_key(fig, place, len(handles) if not blocks else min(len(handles), 3), print_width)
+    try:
+        _check_class_label_overlap(fig, axes)
+    except ValueError:
+        plt.close(fig)
+        raise
     for p in (png, png.with_suffix(".pdf")):
         fig.savefig(p, dpi=600, bbox_inches="tight", metadata=savefig_metadata(p, TOOL))
     plt.close(fig)
@@ -602,7 +662,9 @@ def _class_page(png: Path, shown, panel_data, groups, xs, order, x, genus, colou
 
 
 def by_class(genomes, core, best, colours, measure, db, out: Path, omit=(), print_width: float = 7.2, grid: str = "auto",
-             split_classes: int = 0, box_counts: bool = True) -> list[str]:
+             split_classes: int = 0, box_counts: bool = True, every_panel_labels: bool = False,
+             classes: list[str] | None = None, group_label: str = "", thin_cell_median: bool = False,
+             point_size: float = 6, title_counts: bool = False) -> list[str]:
     """One panel per BGC class. Classes in `omit` are left off the figure; their rows stay in the numbers table.
     The canvas is fitted to `print_width` (inches; 7.2 = double column) so text drawn at 8 pt prints at 8 pt; the genus key
     takes as many columns as that width holds. split_classes N > 0 draws N class panels per page, one figure per page
@@ -613,39 +675,89 @@ def by_class(genomes, core, best, colours, measure, db, out: Path, omit=(), prin
         per_all[s].append(v)
     groups = _order(genomes, per_all)
     xs, order, x = _positions(groups)
-    vals = {c: defaultdict(list) for c in CLASSES}
-    searched = {c: defaultdict(int) for c in CLASSES}
+    classes = list(classes or CLASSES)   # --group-table supplies its own panels, in table order
+    vals = {c: defaultdict(list) for c in classes}
+    searched = {c: defaultdict(int) for c in classes}
     for (s, g), ks in core.items():
         for k in ks:
             searched[k][s] += 1
             if (s, g) in best:
                 vals[k][s].append(best[(s, g)])
-    shown = [c for c in CLASSES if c not in set(omit)]
-    rows = ["bgc_class\tstrain\tgenus\tcore_genes\tcore_genes_with_hit\tmedian\tshare_below_70"]
+    shown = [c for c in classes if c not in set(omit)]
+    key = "group" if group_label else "bgc_class"
+    unit = "genes" if group_label else "core_genes"
+    rows = [f"{key}\tstrain\tgenus\t{unit}\t{unit}_with_hit\tmedian\tshare_below_70"]
     # BLASTp to-do list: every core gene of a drawn genome with no bound value, by class (all classes, omitted ones too)
-    todo = ["bgc_class\tstrain\tgenus\tlocus_tag\tclass_genes_with_hit\tbox_drawn"]
+    todo = [f"{key}\tstrain\tgenus\tlocus_tag\t{'group' if group_label else 'class'}_genes_with_hit\tbox_drawn"]
     for (s, g), ks in sorted(core.items()):
         if s in genus and (s, g) not in best:
             for k in sorted(ks):
                 todo.append(f"{k}\t{s}\t{genus[s]}\t{g}\t{len(vals[k][s])}\t{'yes' if len(vals[k][s]) >= 5 else 'no'}")
-    (out / "CORE_GENES_WITHOUT_HIT.tsv").write_text("\n".join(todo) + "\n")
+    base = "BLASTP_IDENTITY_BY_GROUP" if group_label else "BLASTP_IDENTITY_BY_CLASS"
+    (out / ("GENES_WITHOUT_HIT.tsv" if group_label else "CORE_GENES_WITHOUT_HIT.tsv")).write_text("\n".join(todo) + "\n")
     panel_data = {}
-    for k in CLASSES:             # every class's numbers are written, drawn or omitted
+    for k in classes:             # every class's numbers are written, drawn or omitted
         allv = []
         for s in order:
             v = vals[k][s]
             allv += v
             rows.append(f"{k}\t{s}\t{genus[s]}\t{searched[k][s]}\t{len(v)}\t{median(v):.1f}\t"
                         f"{sum(y < 70 for y in v) / len(v):.3f}" if v else f"{k}\t{s}\t{genus[s]}\t{searched[k][s]}\t0\t\t")
-        panel_data[k] = (vals[k], allv)
+        panel_data[k] = (vals[k], allv, sum(searched[k][s] for s in order))
     pages = [shown[i:i + split_classes] for i in range(0, len(shown), split_classes)] if split_classes > 0 else [shown]
     made = []
     for n, page in enumerate(pages, 1):
-        stem = "BLASTP_IDENTITY_BY_CLASS" if len(pages) == 1 else f"BLASTP_IDENTITY_BY_CLASS_p{n}"
+        stem = base if len(pages) == 1 else f"{base}_p{n}"
         made.append(_class_page(out / f"{stem}.png", page, panel_data, groups, xs, order, x, genus, colours, measure, db,
-                                print_width, grid, box_counts=box_counts))
-    (out / "BLASTP_IDENTITY_BY_CLASS_numbers.tsv").write_text("\n".join(rows) + "\n")
+                                print_width, grid, box_counts=box_counts, every_panel_labels=every_panel_labels,
+                                group_label=group_label, thin_cell_median=thin_cell_median, point_size=point_size,
+                                title_counts=title_counts))
+    (out / f"{base}_numbers.tsv").write_text("\n".join(rows) + "\n")
+    # the numbers each panel title prints (or would print, with --no-title-counts), so a caption can carry them exactly
+    page_of = {k: (n if len(pages) > 1 else "") for n, page in enumerate(pages, 1) for k in page}
+    prow = [f"{key}\tpage\tdrawn\t{unit}_with_hit\t{unit}\tmedian"]
+    for k in classes:
+        _, allv, listed = panel_data[k]
+        prow.append(f"{k}\t{page_of.get(k, '')}\t{'yes' if k in page_of else 'no'}\t{len(allv)}\t{listed}\t"
+                    + (f"{median(allv):.1f}" if allv else ""))
+    (out / f"{base}_panels.tsv").write_text("\n".join(prow) + "\n")
     return made
+
+
+def read_group_table(path: Path, region: dict) -> tuple[dict, list[str], dict]:
+    """--group-table -> ({(strain, gene): {group}}, groups in first-appearance order, RUN_INFO record). Rows of genomes not
+    drawn are skipped; a gene listed twice, a blank group, or a gene outside its genome's antiSMASH regions is refused."""
+    with open(path, newline="") as fh:
+        reader = csv.DictReader(fh, delimiter="\t")
+        fields = reader.fieldnames or []
+        if len(fields) != len(set(fields)):
+            raise ValueError(f"--group-table {path}: duplicate column names")
+        if not {"strain", "gene", "group"} <= set(fields):
+            raise ValueError(f"--group-table {path}: needs columns strain, gene and group")
+        rows = list(reader)
+    if not rows:
+        raise ValueError(f"--group-table {path}: needs columns strain, gene and group and at least one row")
+    core, order, skipped = {}, [], 0
+    for r in rows:
+        if None in r or any(r.get(key) is None for key in ("strain", "gene", "group")):
+            raise ValueError(f"--group-table {path}: malformed row")
+        s, g, k = r["strain"].strip(), r["gene"].strip(), r["group"].strip()
+        if s not in region:
+            skipped += 1
+            continue
+        if not k:
+            raise ValueError(f"--group-table {path}: {s} {g} has a blank group")
+        if g not in region[s]:
+            raise ValueError(f"--group-table {path}: {s} {g} is not a gene in that genome's antiSMASH regions")
+        if (s, g) in core:
+            raise ValueError(f"--group-table {path}: {s} {g} is listed twice")
+        core[(s, g)] = {k}
+        if k not in order:
+            order.append(k)
+    if not core:
+        raise ValueError(f"--group-table {path}: no row names a drawn genome")
+    return core, order, {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                         "genes": len(core), "groups": order, "rows_for_genomes_not_drawn": skipped}
 
 
 def main(argv=None) -> int:
@@ -663,6 +775,8 @@ def main(argv=None) -> int:
                     help="bind results to genes by protein (default) or by locus tag alone (the earlier join)")
     ap.add_argument("--query-index", type=Path, help="tools/blastp_query_index.py output: protein_sha256 per result")
     ap.add_argument("--grid", choices=("auto", "column"), default="auto", help="by-class: use two columns for three or four panels; column restores the vertical stack")
+    ap.add_argument("--strain-labels", choices=("bottom", "every-panel"), default="bottom",
+                    help="by-class: strain names under the bottom panel only (default), or under every panel")
     ap.add_argument("--no-box-counts", dest="box_counts", action="store_false",
                     help="by-class: leave out the genes-with-a-hit count above each box (the counts stay in the numbers table)")
     ap.add_argument("--bar-counts", action="store_true", help="by-genome: print genes-with-a-hit / region genes above panel B's bars (off by default; the counts are in the numbers table)")
@@ -671,14 +785,31 @@ def main(argv=None) -> int:
     ap.add_argument("--block-labels", choices=("above", "below"), default="above", help="by-genome: block titles once above panel A (default), or bold under the genome names of both panels")
     ap.add_argument("--print-width", type=float, default=7.2, help="by-class: printed width in inches (7.2 double column; larger for a landscape page); text stays 8 pt at that width")
     ap.add_argument("--split-classes", type=int, default=0, metavar="N", help="by-class: draw N class panels per page, one figure per page (_p1, _p2, ...), so a tall stack prints at true size; 0 (default) draws one figure")
-    ap.add_argument("--omit-class", action="append", default=[], choices=CLASSES, help="by-class: leave a class off the figure (repeatable); its rows stay in the numbers table")
+    ap.add_argument("--omit-class", action="append", default=[], help="by-class: leave a class (or, with --group-table, a group) off the figure (repeatable); its rows stay in the numbers table")
+    ap.add_argument("--point-size", type=float, default=6, help="by-class: marker area of each gene's point in points squared (default 6)")
+    ap.add_argument("--title-counts", dest="title_counts", action="store_true", default=False,
+                    help="by-class: print '(n = ... with a hit; median ...)' in each panel title (off by default: no numbers on the plots; "
+                         "the numbers are in the numbers table and <base>_panels.tsv)")
+    ap.add_argument("--no-title-counts", dest="title_counts", action="store_false",
+                    help="by-class: panel titles name the class or group only (the default; kept so earlier scripts still run)")
+    ap.add_argument("--thin-cell-median", action="store_true", help="by-class: where an isolate has one to four genes with a hit (no box), draw a short line at their median")
+    ap.add_argument("--group-table", type=Path, help="by-class: TSV with strain, gene and group columns; one panel per group, in table order, instead of the antiSMASH classes")
+    ap.add_argument("--group-label", default="", help="by-class with --group-table: what the groups are, for the titles (for example 'enzyme category'); default 'group'")
     ap.add_argument("--extra-csv-list", type=Path, help="checked path/sha256/bytes TSV; exclusive with --extra-csv")
     ap.add_argument("--allow-incomplete-packets", action="store_true",
                     help="draw from an extra CSV whose packet receipt says complete is false; warns and records it in RUN_INFO.json "
                          "(default: refuse, naming the packet and its missing genes)")
     a = ap.parse_args(argv)
-    if a.figure in ("both", "by-class") and set(a.omit_class) == set(CLASSES):
-        ap.error("--omit-class must leave at least one class visible")
+    if a.group_label and not a.group_table:
+        ap.error("--group-label needs --group-table")
+    if not a.group_table:
+        bad = sorted(set(a.omit_class) - set(CLASSES))
+        if bad:
+            ap.error(f"--omit-class: {', '.join(bad)} is not a class ({', '.join(CLASSES)})")
+        if a.figure in ("both", "by-class") and set(a.omit_class) == set(CLASSES):
+            ap.error("--omit-class must leave at least one class visible")
+    if not math.isfinite(a.point_size) or a.point_size <= 0:
+        ap.error("--point-size must be positive")
     if a.split_classes < 0:
         ap.error("--split-classes must be 0 (one figure) or a positive number of panels per page")
     root = a.root.resolve()
@@ -712,6 +843,14 @@ def main(argv=None) -> int:
         colours[g.strip()] = hx
     genomes = read_genomes(a.genomes, root)
     region, core, index = read_genes(genomes)
+    group_classes, group_info = None, {}
+    if a.group_table:
+        try:
+            core, group_classes, group_info = read_group_table(a.group_table, region)
+        except (OSError, ValueError) as exc:
+            ap.error(str(exc))
+        if a.figure in ("both", "by-class") and not set(group_classes) - set(a.omit_class):
+            ap.error("--omit-class must leave at least one group visible")
     extra = [r["path"] for r in extra_records]
     binding = {}
     values = gene_values(a.store, root, region, extra, CHANNELS[a.db],
@@ -722,7 +861,10 @@ def main(argv=None) -> int:
         made += by_genome(genomes, region, best, colours, a.measure, a.db, a.out, bar_counts=a.bar_counts, block_labels=a.block_labels)
     if a.figure in ("both", "by-class"):
         made += by_class(genomes, core, best, colours, a.measure, a.db, a.out, omit=a.omit_class, print_width=a.print_width, grid=a.grid,
-                         split_classes=a.split_classes, box_counts=a.box_counts)
+                         split_classes=a.split_classes, box_counts=a.box_counts,
+                         every_panel_labels=a.strain_labels == "every-panel", classes=group_classes,
+                         group_label=(a.group_label or "group") if a.group_table else "",
+                         thin_cell_median=a.thin_cell_median, point_size=a.point_size, title_counts=a.title_counts)
     with open(a.out / "GENE_VALUES.tsv", "w", newline="") as fh:
         w = _SafeWriter(fh, delimiter="\t", lineterminator="\n")
         w.writerow(["strain", "gene", "channel", "top1_identity", "top10_mean_identity", "hits_used", "ranks_from_disk", "source_file"])
@@ -730,7 +872,7 @@ def main(argv=None) -> int:
             w.writerow([s, g, ch, f"{v[0]:.1f}", f"{v[1]:.2f}", v[2], "yes" if v[4] else "", v[3]])
     manifest_sha = write_csv_manifest(a.out / "EXTRA_CSV_FILES.tsv", extra_records)
     info = {"extra_csv_manifest_sha256": manifest_sha, "extra_csv_list_sha256": input_list_sha, "genomes": len(genomes), "measure": a.measure, "db": a.db, "palette_set": a.palette_set or "default", "store": str(a.store), "extra_csvs": len(extra),
-            "genes_with_value": len(best), "bar_counts": a.bar_counts, "box_counts": a.box_counts, "grid": a.grid, "omitted_classes": a.omit_class, "print_width_in": a.print_width, "split_classes": a.split_classes, "figures": made, "binding": a.binding,
+            "genes_with_value": len(best), "bar_counts": a.bar_counts, "box_counts": a.box_counts, "strain_labels": a.strain_labels, "group_table": group_info, "thin_cell_median": a.thin_cell_median, "title_counts": a.title_counts, "point_size": a.point_size, "grid": a.grid, "omitted_classes": a.omit_class, "print_width_in": a.print_width, "split_classes": a.split_classes, "figures": made, "binding": a.binding,
             "query_index": str(a.query_index or ""), "genomes_without_proteins": sorted(g["strain"] for g in genomes if not g["proteins"]),
             "results_binding": binding,
             "median_method": "statistics.median", "point_placement": "sha256-json-index-v1",

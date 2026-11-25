@@ -102,6 +102,8 @@ def map_command(r, a, dst, width=None):
         cmd += ["--mibig-gecco-dir", a.mibig_gecco_dir]
     if a.map_height:
         cmd += ["--map-height", str(a.map_height)]
+    if getattr(a, "draw_all_accepted", False):
+        cmd += ["--draw-all-accepted"]
     return cmd
 
 
@@ -121,6 +123,8 @@ def main(argv=None):
     ap.add_argument("--trim-kb", type=float, default=2.0)
     ap.add_argument("--page-limit", type=float, default=9.0, help="stack maps on a page up to this height in inches")
     ap.add_argument("--own-key", action="store_true", help="one map keeping the renderer's own key; no page composition")
+    ap.add_argument("--draw-all-accepted", action="store_true", help="every map: a ribbon for every accepted match on a "
+                    "drawn contig (tools/gap_directed_rescue.py --draw-all-accepted); default unchanged")
     a = ap.parse_args(argv)
     out = Path(a.out)
     try:
@@ -177,8 +181,8 @@ def main(argv=None):
     else:
         no_letter = len(done) == 1 and done[0][0] == "-"
         letters = "a" if no_letter else "".join(l for l, _, _ in done)
-        # after a landscape fallback a page is at most the landscape height, so stack to that, not to --page-limit
-        groups = page_groups(list(letters), [h for _, _, h in done], min(a.page_limit, max_h) if fallback else a.page_limit)
+        # a page is at most the page height of the width used (landscape after a fallback), so never stack past it
+        groups = page_groups(list(letters), [h for _, _, h in done], min(a.page_limit, max_h))
         base = [sys.executable, str(TOOLS / "gap_rescue_panel_figure.py"), "--maps", *[str(d) for _, d, _ in done],
                 "--letters", letters, "--print-width", str(pw), "--max-page-height", str(max_h), "--out", str(out / a.prefix)]
         cmd = base + (["--no-letter"] if no_letter else []) + (["--pages", ",".join("".join(g) for g in groups), "--overview"]

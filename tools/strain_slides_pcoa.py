@@ -227,7 +227,7 @@ def bgc_figure(kit, strain, tags, out, cache, drop=frozenset(), max_panels=6, wi
         nl = int((m & (pid < BAR)).sum())
         ax.set_title(lab, fontsize=9 * fs, fontweight="bold", loc="left", color="#1F2937",
                      pad=(13 if "\n" not in lab else 12) * fs)
-        ax.text(0.0, 1.015, f"this BGC: {n} {'point' if n == 1 else 'points'} (stars), {nl} below {BAR:.0f}%", transform=ax.transAxes,
+        ax.text(0.0, 1.015, f"This BGC: {n} {'point' if n == 1 else 'points'} (stars), {nl} below {BAR:.0f}%", transform=ax.transAxes,
                 fontsize=7.5 * fs, color="#374151", va="bottom")
         ax.set_xlabel(f"PCoA 1 ({D['pct'][0]:.1f}%)", fontsize=7 * fs, color="#4B5563", labelpad=1 if compact else 4)
         ax.set_ylabel(f"PCoA 2 ({D['pct'][1]:.1f}%)", fontsize=7 * fs, color="#4B5563", labelpad=1 if compact else 4)
@@ -237,17 +237,17 @@ def bgc_figure(kit, strain, tags, out, cache, drop=frozenset(), max_panels=6, wi
         summary.append((T, n, nl, sorted(D["tag"][idx])))
     star = lambda fc, lab: Line2D([], [], ls="", marker="*", ms=13, mfc=fc, mec="black", mew=.8, label=lab)
     dot = lambda fc, lab, ec="none": Line2D([], [], ls="", marker="o", ms=5, mfc=fc, mec=ec, label=lab)
-    h = [star(STRAIN, f"this BGC: best reference/MIBiG match below {BAR:.0f}%"), star(STRAIN_LIGHT, f"this BGC: {BAR:.0f}-{MID:.0f}%"),
-         star("white", f"this BGC: {MID:.0f}% or more")] + ([star(NONE, "this BGC: no reference/MIBiG match recorded")]
+    h = [star(STRAIN, f"This BGC: best reference/MIBiG match below {BAR:.0f}%"), star(STRAIN_LIGHT, f"This BGC: {BAR:.0f}-{MID:.0f}%"),
+         star("white", f"This BGC: {MID:.0f}% or more")] + ([star(NONE, "This BGC: no reference/MIBiG match recorded")]
                                                              if any_unk else []) + [dot(STRAIN_LIGHT, f"{strain}: its other proteins", STRAIN),
-         dot(GROUP_COLS[0], "other isolates"), dot(MIBIG, "MIBiG 4.0"), dot(REF, "public reference genomes (centroids)")]
+         dot(GROUP_COLS[0], "Other isolates"), dot(MIBIG, "MIBiG 4.0"), dot(REF, "Public reference genomes (centroids)")]
     if compact:  # short labels in two rows; the slide caption spells out the tiers
-        for x, lab in zip(h, ["below 70%", "70-85%", "85% or more", "no match"] if any_unk else ["below 70%", "70-85%", "85% or more"]):
+        for x, lab in zip(h, ["Below 70%", "70-85%", "85% or more", "No match"] if any_unk else ["Below 70%", "70-85%", "85% or more"]):
             x.set_label(lab)
         for x in h:
             x.set_markersize(x.get_markersize() * 0.65)
         tail = h[-4:]
-        for x, lab in zip(tail, [f"{strain} other", "other isolates", "MIBiG 4.0", "public genomes"]):
+        for x, lab in zip(tail, [f"{strain} other", "Other isolates", "MIBiG 4.0", "Public genomes"]):
             x.set_label(lab)
         fig.legend(handles=h, loc="lower center", ncol=4, frameon=False, fontsize=5.4, bbox_to_anchor=(0.5, -0.01),
                    handletextpad=0.2, columnspacing=0.8)
@@ -359,8 +359,8 @@ def main(argv=None):
              dot(ms=6.5, mfc=STRAIN_LIGHT, mec=STRAIN, mew=.9, label=f"{a.strain}: {BAR:.0f}-{MID:.0f}%"),
              dot(ms=6.5, mfc="white", mec=STRAIN, mew=1.4, label=f"{a.strain}: {MID:.0f}% or more")]
         h += [dot(ms=4.5, mfc=GROUP_COLS[i % len(GROUP_COLS)], mec="white", mew=.3, label=lab) for i, (_, lab) in enumerate(groups)]
-        h += [dot(ms=4.5, mfc=OTHER, mec="none", label="other isolates"), dot(ms=4.5, mfc=MIBIG, mec="none", label="MIBiG"),
-              dot(ms=4.5, mfc=REF, mec="none", label="reference genomes (cluster centroids)")]
+        h += [dot(ms=4.5, mfc=OTHER, mec="none", label="Other isolates"), dot(ms=4.5, mfc=MIBIG, mec="none", label="MIBiG"),
+              dot(ms=4.5, mfc=REF, mec="none", label="Reference genomes (cluster centroids)")]
         ncol = 4
         rows_ = -(-len(h) // ncol)
         order = [i for c in range(ncol) for i in range(c, len(h), ncol)]  # matplotlib fills columns; rows read in order

@@ -1,9 +1,36 @@
 """Unit tests for logging_setup (JOB-E done-when: 'a unit test asserts the logger emits
 at the expected level')."""
 import io
+import logging
+
+import pytest
 import sys
 sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[1]))
 from mamey import logging_setup
+
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging_configuration(monkeypatch):
+    root = logging.getLogger("mamey")
+    handlers = tuple(root.handlers)
+    level, propagate = root.level, root.propagate
+    configured = logging_setup._configured
+    monkeypatch.setenv("MAMEY_LOG", "info")
+    try:
+        yield
+    finally:
+        for handler in tuple(root.handlers):
+            root.removeHandler(handler)
+            if handler not in handlers:
+                handler.close()
+        for handler in handlers:
+            root.addHandler(handler)
+            if handler.get_name() is not None:
+                handler.set_name(handler.get_name())
+        root.setLevel(level)
+        root.propagate = propagate
+        logging_setup._configured = configured
 
 
 def _capture(level_env=None, msg_level="info"):

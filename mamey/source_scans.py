@@ -955,6 +955,20 @@ def scan_efls(bgcs: list[BGCRecord], cassettes: dict[str, Any], cctt: dict[str, 
         "flbr_context": {"flag": flbr.get("flbr_flag"), "grade": flbr.get("flbr_grade")}
     }
 
+
+def trigger_bgc_counts(per_bgc: dict) -> dict[str, int]:
+    """How many distinct BGCs carry each T43 trigger (W27).
+
+    Each BGC's triggers are visited in sorted order, so the key order of the result, and of every
+    file it reaches (workbook sheet, JSON), does not follow the process hash seed.
+    """
+    carry: dict[str, int] = {}
+    for trigs in per_bgc.values():
+        for t in sorted(set(trigs)):
+            carry[t] = carry.get(t, 0) + 1
+    return carry
+
+
 def scan_flbr(cds_list: list[CDSFeature], bgcs: list[BGCRecord]) -> dict[str, Any]:
     scan = _scan_patterns(cds_list, FLBR_PATTERNS)
     total_ks = sum(scan["counts"].get(k, 0) for k in ["mod_KS", "hyb_KS", "tra_KS"])
@@ -1993,12 +2007,7 @@ def run_source_scans(bgcs: list[BGCRecord], cds_list: list[CDSFeature], contigs:
     # different measurement from cctt["counts"], which is the raw HIT count per bucket (gene/motif level).
     # One BGC can carry many hits, so the two diverge: e.g. 8 T43-PHO HITS all inside a single BGC is one
     # dedicated phosphonate locus, NOT a phosphonate-rich strain. Surfacing both keeps that distinction.
-    from collections import Counter as _CCTTCounter
-    _carry = _CCTTCounter()
-    for _trigs in cctt["per_bgc"].values():
-        for _t in set(_trigs):
-            _carry[_t] += 1
-    cctt["trigger_bgc_counts"] = dict(_carry)
+    cctt["trigger_bgc_counts"] = trigger_bgc_counts(cctt["per_bgc"])
     # N-05/A-04: flag class-defining triggers that fired on a class-incompatible BGC (no corroborating
     # product class). Evidence-preserving — recorded, not deleted; the claim layer treats these as ambiguous.
     _uncorr = cctt_context_uncorroborated(cctt["per_bgc"], bgcs)
@@ -2031,7 +2040,7 @@ def run_source_scans(bgcs: list[BGCRecord], cds_list: list[CDSFeature], contigs:
         _cctt_per_bgc = (cctt or {}).get("per_bgc", {}) or {}
         for _bgc in bgcs:
             try:
-                # v9.7.352 FIX (AMBER_CORRECTNESS FIX 1): per_bgc is a dict-of-LISTS
+                # v9.7.352 FIX (pipeline wiring fix): per_bgc is a dict-of-LISTS
                 # ({bgc_id: [trigger, ...]}) sourced from bgc_coupling — NOT a dict-of-dicts.
                 # The old `isinstance(..., dict)` ternary was inverted, so _found was [] for
                 # 100% of BGCs, forcing every anchor-resolving cluster to DISCORDANT and

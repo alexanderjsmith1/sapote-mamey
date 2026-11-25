@@ -62,7 +62,7 @@ Use a fresh destination: `mkdir` refuses an existing folder. If copying fails, s
 | Slide decks for one strain | `python tools/strain_slides.py build --sources EXAMPLE_sources.json --out decks/EXAMPLE/` | The `slides` extra and a sources file; see [strain slides](STRAIN_SLIDES.md) |
 | Bioassay plate summaries | [Bioassay figure factory](BIOASSAY_FIGURE_FACTORY.md) | Plate tables and a plate-map profile |
 | Protein-space viewer for a cohort | [Standalone protein space](PROTEIN_SPACE_STANDALONE.md) | A viewer and catalogue made outside the bundle |
-| A figure in R | [R workflows](R_FIGURE_WORKFLOWS.md) | Saved sidecar data |
+| A figure in R | [R workflows](R_FIGURE_WORKFLOWS.md) | Saved sidecar data and [the selected R packages](PREREQUISITES.md#r-figure-stack) |
 | Panel list and IDs | [Figure catalog](FIGURE_CATALOG.md) | None |
 | A workbook recipe written by hand | [Prompt recipes](../prompts/figure_prompts/_INDEX.md) | They guide an implementation; they do not render |
 
@@ -146,7 +146,9 @@ shows the possible panels.
 
 A master workbook is the cumulative Excel file that `run --master` creates and updates (not the
 Strain Master data home). The exporter needs one with sheets `A2_Strain_Registry` and `B1_BGC_Master`;
-`A3_Run_Manifest` supplies corrected counts. A per-strain workbook has a different schema. To get a
+`A3_Run_Manifest` supplies corrected counts from the last appended row per strain.
+Keep the append order. When both registry and run rows record an engine version
+or raw count, the values must agree. A per-strain workbook has a different schema. To get a
 master, add `--master` to a fresh extraction. It re-extracts the strain, so it takes as long as a
 full run. With `--outdir runs/master`, its package lands in `runs/master/EXAMPLE/`, not
 `runs/EXAMPLE/`. Give `--taxonomy` and `--source` if you know them, and leave them off if you do not:
@@ -168,14 +170,20 @@ workbooks first, because the export reads saved formula values.
 
 Read `DATA_DICTIONARY.md` in the output, plus `strain_summary.csv` and `bgc_inventory.csv`. In
 `bgc_inventory.csv` the BGC's region is the column `region`. Key a join on strain, full contig,
-region and BGC alias. Leave missing correction values uncomputed; do not fill them with zero.
-Hold any nonnumeric, negative or fractional TIGRFAM cell for correction, since the exporter can
-turn invalid text into zero or truncate counts. Check the registry against your strain roster, or
-duplicate rows will distort class-prevalence percentages. If an export fails, keep the partial
+region and BGC alias. For older masters, verify that `contig` holds the full contig name
+against the saved inventory before joining. Leave missing correction values uncomputed; do not fill them with zero.
+The exporter holds a nonnumeric, negative or fractional TIGRFAM count before writing tables.
+It skips blank cells and keeps recorded zeros. Correct the named strain and field before
+retrying. The exporter holds repeated or whitespace-padded registry IDs and unbound or repeated locus rows.
+Class prevalence uses the whole registry as its denominator, including strains with no
+exported BGC rows. Compare it with the intended roster and check inventory coverage. If an export fails, keep the partial
 output and retry in a new folder.
 
 `python tools/plot_examples.py <figure_ready_dir>` draws reference plots from the export. It needs
-nonempty class tables, a unique isolate roster and positive finite N50 values. Follow
+nonempty class tables and a unique isolate roster. It skips blank N50 or loss
+in the scatter plot and shows an unreported class cell in grey. It checks
+reported N50, loss, class counts and table keys before writing any of the plots.
+`PLOT_INPUT_HOLD` identifies input problems to resolve. Follow
 [prompt usage](../prompts/figure_prompts/HOW_TO_USE.md) for a workbook recipe.
 
 ## Check the images
@@ -183,6 +191,10 @@ nonempty class tables, a unique isolate roster and positive finite N50 values. F
 Before drawing, read [figure style](FIGURE_STYLE.md). To package a finished figure with its caption
 band and `_CAPTION.md` sidecar, run `python tools/caption_band.py <plot.png> <caption.md> --outdir <dir>`
 (see [tools/caption_band.py](../tools/caption_band.py) and house rule 2).
+The captioned PNG, PDF, and copied sidecar use the same checked caption bytes.
+If the tool detects an edit to the in-place sidecar during rendering, it refuses
+and preserves the previous captioned images. A failed file replacement also
+triggers an attempt to restore the previous output.
 
 Run the render check on a folder of figures. The width is the size at which you will embed them:
 
@@ -191,18 +203,24 @@ python tools/figure_render_qc.py reviews/EXAMPLE/standard \
   --out reviews/EXAMPLE/standard-qa --ocr require --print-width-in 6 --dpi 300
 ```
 
-`--ocr require` needs the macOS text reader, which compiles on first use; without it the command
-exits 2. Use `--ocr auto` on a machine that lacks it. It prints `checked N; errors E, warnings W, text not checked T, notes I` and writes `RENDER_QC.md`
-and `RENDER_QC.tsv` in `--out`. Exit codes:
+`--ocr require` requires readable figure text. The checker accepts visible text
+from the companion SVG. For images without usable SVG text, it tries macOS Vision
+OCR via the helper compiled with `swiftc`. Use `--ocr auto` to record unchecked
+text without making it a failing gate. The checker reports totals and writes
+`RENDER_QC.md` and `RENDER_QC.tsv` to `--out` after it checks the selection.
 
-- 0: no error findings (warnings do not fail).
-- 1: a path was not found, or no figures were found. It skips `*_plot_only.png`.
-- 2: an error finding, unless you pass `--warn-only`; or `--ocr require` with text that could not be
-  checked; or a refused completed-packet receipt.
+- 0 means no failing gate. Review the findings even with `--warn-only`.
+- 1 means an input path was missing or no eligible PNGs were found. The checker
+  skips `*_plot_only.png`.
+- 2 means invalid arguments, a report or completed-packet refusal, an error finding
+  without `--warn-only`, or required text it could not check. `--warn-only` leaves
+  the required-text and admission gates in effect.
 
-Without `--print-width-in`, effective DPI and minimum text size read `NOT_CHECKED`. Minimum text is
-8 pt (`--min-text-pt`). Add `--bioassay` for assay figures; the file name must say crude, fraction
-or pooled. The checker does not judge layout, and its TSV lists findings rather than every image
+Without `--print-width-in`, effective DPI and minimum text size read `NOT_CHECKED`. The default
+minimum is 8 pt (`--min-text-pt`). The size check uses the visible PDF page width or the resolved
+SVG viewport. It measures text runs that the file exposes. Raster or outlined text and unresolved
+SVG geometry can leave size unmeasured even when wording was checked. Add `--bioassay` for assay
+figures with crude, fraction, or pooled in the file name. The checker does not judge layout, and its TSV lists findings rather than every image
 checked. Look at every image yourself for clipped labels, overlaps, wrong units and the intended
 rows.
 
@@ -212,12 +230,20 @@ the chosen outputs, use [review decisions](FIGURE_OWNER_REVIEW_WORKFLOW.md). Wri
 
 ## Captions and checks
 
-- `tools/figure_methods.py` drafts method text from fixed descriptions and your metadata. Check every
-  statement against the actual run.
-- `tools/caption_guard.py` checks caption wording. Run it on the finished caption.
-- `tools/ani_caption_check.py --input <caption-or-table> --receipt <receipt>` checks that text uses
-  ANI or AAI correctly. The receipt must declare `nucleotide_ANI` or `core_SCG_AAI`. It checks labels
-  and values, not the analysis.
+- `python tools/figure_methods.py [WORKFLOW]` prints a template without probing installed
+  software. Confirm the tools, versions and parameters against the saved run. If you call
+  `caption()` from Python, pass versions and parameters from that record.
+- Run `python tools/caption_guard.py <caption.md>` on the finished caption. It
+  reports wording findings and unreadable files with exit 2. Its check covers the
+  text, so inspect the caption band in the rendered figure separately.
+- Run `python tools/ani_caption_check.py --input <caption-or-table> --receipt <receipt>` to check
+  labels and percentage values. The JSON receipt needs the input's SHA-256 as `input_sha256`
+  and a `metric` of `nucleotide_ANI` or `core_SCG_AAI`. In a CSV or TSV, name
+  `value_column` when several candidate columns exist. Enter 95 or 95% in a table for
+  95%, and use 95% in caption text. The check treats 0.95 as 0.95%, skips blank table cells
+  and refuses rows with missing or extra columns. Use a caption or table for one metric.
+  In a caption, every percentage is treated as a value for that metric. Review the analysis and
+  provenance separately.
 - For R figures, use `save_pub()` as described in [R workflows](R_FIGURE_WORKFLOWS.md).
 - For a tree figure, check the IQ-TREE log and `.contree` first. Use deposited organism, strain,
   accession and type-material status on the tips.
@@ -235,4 +261,4 @@ the chosen outputs, use [review decisions](FIGURE_OWNER_REVIEW_WORKFLOW.md). Wri
 <a id="dddh-with-the-closest-type-strain"></a>
 <a id="numeric-completeness-for-the-reference-plot-set"></a>
 
-Sapote–Mamey v9.7.465 · Mamey engine 1.9.181
+Sapote–Mamey v9.7.466 · Mamey engine 1.9.182

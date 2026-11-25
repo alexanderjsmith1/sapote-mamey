@@ -128,13 +128,22 @@ Verification fails for missing Parts, unfilled slots, thin prose, short gene sum
 You need the reviewed package, the judgment-register file and the completed [delivery manifest](DELIVERABLE_MANIFEST_TEMPLATE.md). The register filename starts with the strain ID. Create `../reviews/EXAMPLE` first, then choose a new receipt filename:
 
 ```bash
-python tools/sapote_judgment_receipt.py --package runs/EXAMPLE/package \
+python3 tools/sapote_judgment_receipt.py --package runs/EXAMPLE/package \
   --register runs/EXAMPLE/package/EXAMPLE_judgment_register.json \
   --manifest ../reviews/EXAMPLE/DELIVERABLE_MANIFEST_EXAMPLE.md \
   --out ../reviews/EXAMPLE/judgment-receipt-01.json
 ```
 
-The helper runs the manifest checker. It reports COMPLETE only when the card count covers the package's raw count and the checker passes. Missing inputs, timeouts or inconsistent checker results leave completion pending. COMPLETE exits 0. JUDGMENT_PENDING exits 1. Read the written JSON and its findings. Keep the earlier receipt when you retry.
+The helper runs the manifest checker. COMPLETE requires enough cards to cover the
+package's raw count and a passing checker result. When the receipt uses a judgment
+register, its total must agree with that raw count. If the register is unavailable
+and you supplied legacy card files, the receipt can use a validated legacy count.
+Missing counts, timeouts and inconsistent checker results leave completion pending.
+
+Add `--artifact-root` to check that each COMPLETE path names a regular file under
+that directory. The receipt records the selected directory. With the option omitted,
+the checker reads the manifest text. COMPLETE exits 0 and JUDGMENT_PENDING exits 1.
+Read the JSON findings and retain earlier receipts when you retry.
 
 `modeb_card_source` reads `judgment_register_unavailable` when `--register` was given but could not be read and no `--modeb` fallback was given. It reads `none` when neither `--register` nor `--modeb` was given. In both cases `modeb_cards_written` is `null` and `modeb_card_count_status` is `UNKNOWN`: the cards were not counted, which is not zero cards. `judgment_register_status` and `judgment_register_error` say why the register was not read.
 
@@ -157,7 +166,7 @@ python tools/handoff_gate.py reply ../reviews/EXAMPLE/reply.md --root ../reviews
   --receipt ../reviews/EXAMPLE/reply-check-01.json
 ```
 
-`--index` names the entry page. `--receipt` saves the check result; change its filename on each retry. Add `--figure-dir` for each folder of selected PNGs.
+`--index` names the entry page. `--receipt` saves the check result. Use a new receipt filename on each retry. Add `--figure-dir` for each folder of selected PNGs. Deliverable mode checks structure and links. Verify the files against the sender's SHA-256 list separately. For a completed render packet with a sender-recorded receipt hash, see [handoff verification](EVIDENCE_TO_REPORT.md#6-hand-it-over).
 
 The patch check reads the literal `step` and `copy` entries in the composition file. Adding `--replay` runs its shell script, so inspect the script first and use a disposable destination. If two patch cards share a file name such as `card.diff`, the digest check may report ambiguous findings.
 

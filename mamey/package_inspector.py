@@ -463,14 +463,16 @@ def _read_json_or_warn(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _final_package_status(pkg: Path, man: dict, ms: dict) -> tuple[str, str]:
+def _final_package_status(pkg: Path, man: dict, ms: dict, *, receipt: dict | None = None) -> tuple[str, str]:
     """(status to show, pre-seal status when it disagrees, else "").
 
     manifest_short.json is checksummed, so its status is the one written before the final
     re-validation and can never be updated. package_status.json and manifest.json are refreshed
     with the final terminal status, so they are read first.
     """
-    final = str(_read_json_or_warn(pkg / "package_status.json").get("terminal_status") or "")
+    if receipt is None:
+        receipt = _read_json_or_warn(pkg / "package_status.json")
+    final = str(receipt.get("terminal_status") or "")
     if not final:
         final = str(man.get("terminal_status") or "")
     early = str(ms.get("status") or "")
@@ -505,7 +507,10 @@ def explain_command(args) -> int:
 
     strain_id  = ms.get("strain_id") or man.get("strain_id") or pkg.parent.name
     mamey_ver  = ms.get("mamey_version") or man.get("version") or "?"
-    status, early_status = _final_package_status(pkg, man, ms)
+    status_receipt = _read_json_or_warn(pkg / "package_status.json")
+    status, early_status = _final_package_status(pkg, man, ms, receipt=status_receipt)
+    saved_validation = status_receipt.get("validator_status") or "not recorded"
+    saved_recovery = status_receipt.get("package_status") or "not recorded"
     asm_tier   = read_manifest_field("assembly_tier", manifest=man, manifest_short=ms, default="unknown")
     raw_bgcs   = read_manifest_field("raw_bgcs", manifest=man, manifest_short=ms, default="?")
     corrected  = read_manifest_field("corrected_bgcs", manifest=man, manifest_short=ms, default="?")
@@ -519,7 +524,7 @@ def explain_command(args) -> int:
                   or man.get("mode") or ms.get("mode")
                   or (man.get("run_context") or {}).get("mode") or "?")
 
-    from .report_release_policy import policy_for_package, describe_policy, guidance
+    from .report_release_policy import policy_for_package, guidance
     policy = policy_for_package(pkg, strain_id)
 
     top_ab = ms.get("top_3_ab") or []
@@ -534,15 +539,43 @@ def explain_command(args) -> int:
         issues = [line.lstrip("- ").strip() for line in txt.splitlines()
                   if line.strip().startswith("-") and "No blocking" not in line]
 
-    report_lines = []
-    report_lines.extend([f'\nMamey explain — {strain_id}', f"{'─' * 55}", f'  Status        : {status}', *([f'  Pre-seal status: {early_status} (manifest_short.json, before the final check; superseded)'] if early_status else []), f'  Taxonomy      : {tax}', f'  Source        : {source}', f'  Mode          : {mode}   Mamey v{mamey_ver}', f'  Assembly tier : {asm_tier}' + (f'  ({int_pct}% interior)' if int_pct is not None else ''), f'  Raw BGCs      : {raw_bgcs}', f'  Corrected BGCs: {corrected}'])
+    report_lines = [
+        f"\nMamey explain — {strain_id}",
+        "─" * 55,
+        f"  Status        : {status}",
+    ]
+    if early_status:
+        report_lines.append(
+            f"  Pre-seal status: {early_status} (manifest_short.json, before the final check; superseded)"
+        )
+    report_lines.extend([
+        f"  Saved validation: {saved_validation}",
+        f"  Saved recovery state: {saved_recovery}",
+        "  No validation was run by explain.",
+    ])
+    saved_command = status_receipt.get("validation_command")
+    if isinstance(saved_command, dict):
+        workbook_mode = ("strict" if saved_command.get("workbook_strict") is True else
+                "advisory" if saved_command.get("workbook_strict") is False else "mode not recorded")
+        report_lines.append(
+            f"  Saved validate command: exit {saved_command.get('exit_code', '?')}, "
+            f"workbook {saved_command.get('workbook_status', 'not recorded')} ({workbook_mode})"
+        )
+        if saved_command.get("workbook_bgc_id_authority"):
+            report_lines.append(f'  Saved workbook ID authority: {saved_command["workbook_bgc_id_authority"]}')
+    report_lines.extend([
+        f"  Taxonomy      : {tax}",
+        f"  Source        : {source}",
+        f"  Mode          : {mode}   Mamey v{mamey_ver}",
+        f"  Assembly tier : {asm_tier}" + (f"  ({int_pct}% interior)" if int_pct is not None else ""),
+        f"  Raw BGCs      : {raw_bgcs}",
+        f"  Corrected BGCs: {corrected}",
+    ])
 
     from .rrefinder_status import read_package_state, describe_state
     report_lines.append("  " + describe_state(read_package_state(pkg, strain_id)))
     from .json_evidence_state import read_package_state as read_json_state, describe as describe_json
     report_lines.append("  " + describe_json(read_json_state(pkg, strain_id)))
-
-    report_lines.append("  " + describe_policy(policy))
 
     if top_ab:
         report_lines.extend([f'\n  Top antibacterial leads:'])
@@ -560,7 +593,7 @@ def explain_command(args) -> int:
     if issues:
         report_lines.extend([f'\n  Issues ({len(issues)}):'])
         for issue in issues[:5]:
-            report_lines.extend([f'    · {issue[:100]}'])
+            report_lines.extend([f'    · {issue}'])
         if len(issues) > 5:
             report_lines.extend([f'    · … and {len(issues) - 5} more (see issue_log.md)'])
 

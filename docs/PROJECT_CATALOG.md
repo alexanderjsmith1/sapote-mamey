@@ -98,20 +98,23 @@ Choose a new ZIP filename outside the project root:
 python tools/project_catalog.py export-private \
   --project-root runs/EXAMPLE --out EXAMPLE-private.zip
 python tools/project_catalog.py import-private \
-  --project-root restored-EXAMPLE --input EXAMPLE-private.zip
+  --project-root restored-EXAMPLE --input EXAMPLE-private.zip \
+  --sha256 "<sender's SHA-256>"
 ```
 
-A successful export prints the archive path and nothing else.
+A successful export prints the archive path. Run `shasum -a 256 EXAMPLE-private.zip`
+and send the digest separately. Supply the sender's digest with `--sha256` to compare
+the received archive before files are staged. The flag is optional for local imports.
 
 The import destination must be empty or absent. The importer opens and checks
 the ZIP before it creates anything. It then unpacks to a staging folder beside
 the destination and checks the catalog (and portfolio binding, if present)
 there. A staged tree that passes is moved into place in one rename. If the
 destination gained files in the meantime, the rename is refused and nothing is
-copied into it. A refusal the importer can catch removes its staging folder and
-any parent folders it created; an absent destination stays absent. A killed
-process can leave a `mamey_project_import_*` staging folder beside the
-destination. A successful import prints the archive hash, catalog hash, package paths and entry count. Compare them with the
+copied into it. After a refusal the importer can catch, it attempts to remove its staging folder
+and any parent folders it created; an absent destination stays absent. Cleanup can
+fail, so inspect for retained staging or parent folders. A killed process can also
+leave a `mamey_project_import_*` staging folder beside the destination. A successful import prints the archive hash, catalog hash, package paths and entry count. Compare them with the
 exported project before using the imported files. Test the copy before sending it.
 
 The archive contains **every registered package**, including extra files inside

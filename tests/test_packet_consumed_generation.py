@@ -7,8 +7,10 @@ from tests.test_completed_render_packet import qc,packet,sha
 @pytest.mark.parametrize('phase',['ocr_init','after_content','before_writer'])
 @pytest.mark.parametrize('member',['caption','SVG','PNG','receipt','unconsumed'])
 def test_late_generation_change_refuses_without_reports(tmp_path,monkeypatch,phase,member):
-    folder,png,receipt,payload=packet(tmp_path);pin=sha(receipt);original_caption=(folder/'PAGE_CAPTION.md').read_text();observed=[]
+    folder,png,receipt,payload=packet(tmp_path);pin=sha(receipt);original_caption=(folder/'PAGE_CAPTION.md').read_text();observed=[];fired=[]
     def mutate():
+        if fired:return
+        fired.append(phase)
         if member=='caption':(folder/'PAGE_CAPTION.md').write_text('Late different generation. Three observations.\n')
         elif member=='SVG':
             target=tmp_path/'foreign_fixture.svg';target.write_text('<svg xmlns="http://www.w3.org/2000/svg"><text>Late different SVG</text></svg>')
@@ -22,6 +24,13 @@ def test_late_generation_change_refuses_without_reports(tmp_path,monkeypatch,pha
             super().__init__(*args,**kwargs)
             if phase=='ocr_init':mutate()
     monkeypatch.setattr(qc,'Ocr',MutatingOcr)
+    # OCR starts only when no usable SVG text covers the figure, so the same post-admission
+    # window is also reached through the SVG text read; the late change fires at whichever comes first.
+    real_svg_text=qc.svg_text
+    def text_read(*args,**kwargs):
+        if phase=='ocr_init':mutate()
+        return real_svg_text(*args,**kwargs)
+    monkeypatch.setattr(qc,'svg_text',text_read)
     real_caption=qc.check_caption
     def read_caption(text,**kwargs):observed.append(text);return real_caption(text,**kwargs)
     monkeypatch.setattr(qc,'check_caption',read_caption)
@@ -37,6 +46,7 @@ def test_late_generation_change_refuses_without_reports(tmp_path,monkeypatch,pha
         return real_writer(*args,**kwargs)
     monkeypatch.setattr(qc,'write_reports',before_writer)
     out=tmp_path/'qa';assert qc.main([str(folder),'--out',str(out),'--ocr','off','--render-receipt-sha256',pin,'--warn-only'])==2
+    assert fired==[phase], 'the late change never ran, so this case tested nothing'
     assert not (out/'RENDER_QC.md').exists() and not (out/'RENDER_QC.tsv').exists()
     assert observed[-1]==original_caption
     assert not any('Late different' in text for text in observed)

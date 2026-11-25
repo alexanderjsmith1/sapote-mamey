@@ -1,6 +1,6 @@
 # Methods technical appendix
 
-**Version of record:** Mamey engine v1.9.181 · bundle v9.7.465  
+**Version of record:** Mamey engine v1.9.182 · bundle v9.7.466  
 **Scope:** the parameters and limits to report when you describe what the software did. It documents software behavior and claim limits. It is not evidence that a study used every module.
 **Terms:** module acronyms (RG-GMCI, FLBR, EFLS, CCTT, CGAD, UMED, TFBS, RiQ, KCB) are defined in the [glossary](../GLOSSARY.md). For a copyable list of what to report, use the [methods reporting checklist](../METHODS_REPORTING_CHECKLIST.md). The [source map](../development/METHODS_IMPLEMENTATION_SOURCE_MAP.md) shows which module to cite for each topic.
 

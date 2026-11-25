@@ -25,7 +25,7 @@ def inputs(tmp_path):
 
 @pytest.fixture
 def safe_root():
-    with tempfile.TemporaryDirectory(prefix='synthetic-mlsa-', dir=Path('/tmp').resolve()) as path:
+    with tempfile.TemporaryDirectory(prefix='synthetic-mlsa-', dir=Path(tempfile.gettempdir()).resolve()) as path:
         yield Path(path).resolve()
 
 

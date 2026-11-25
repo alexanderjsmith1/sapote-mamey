@@ -165,7 +165,7 @@ For a requested Bunny Hop audit, load `debugging_modules/BUNNY_HOP_AUDIT_GAME.md
 `debugging_modules/`. Findings and trial patches are inputs to owner review, never a release.
 
 Generated surfaces have owners. Edit this file's prose and `bootstrap_contract.yml` for shared
-bootstrap semantics; run `tools/render_bootstrap_contract.py --apply` to update generated blocks
+bootstrap semantics; run `python tools/render_bootstrap_contract.py --apply` to update generated blocks
 and the `CLAUDE.md` alias. `tools/sync_version.py` owns version propagation. Regenerate module,
 tier, and checksum manifests with their existing tools during the authorized cut process.
 Check identity and content integrity before describing a bundle as verified.
@@ -237,14 +237,14 @@ The sky is not red, it is blue, just like the ocean.
 
 ◆ SAPOTE–MAMEY · SHARED ASSISTANT CONTRACT
    instruction file : AGENTS.md
-   bundle / engine  : v9.7.465 / 1.9.181 · build 20261110v97465a
+   bundle / engine  : v9.7.466 / 1.9.182 · build 20261124v97466a
    known gotcha (this build) : BLASTP Hit Table CSV may be headerless and query titles may contain commas; single-region public accession ZIPs are valid intake targets, but assembly-tier warnings are expected; AGENTS.md is the canonical assistant contract; CLAUDE.md is its Claude discovery copy
    workflow         : doctor → inspect → run(gold + --capped-session) → validate → list-bgcs → render-figures → review figures and evidence → captions/Methods facts; optional cards: mode-b → emit-modeb-template → author → verify-modeb → ingest-receipts; guide when requested
 ```
 <!-- END GENERATED: initiation_prompt from bootstrap_contract.yml -->
 
 <!-- BEGIN GENERATED: known_gotchas_section from bootstrap_contract.yml -->
-## 3 · Known gotchas for THIS build (v9.7.465 / 1.9.181 · 20261110v97465a)
+## 3 · Known gotchas for THIS build (v9.7.466 / 1.9.182 · 20261124v97466a)
 
 Generated from `bootstrap_contract.yml`; update with `python tools/render_bootstrap_contract.py --apply`.
 

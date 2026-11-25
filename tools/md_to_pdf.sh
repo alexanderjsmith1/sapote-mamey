@@ -49,18 +49,7 @@ mkdir -p "$(dirname "$OUT")"
 
 # ---- primary: colorful reportlab renderer; publish without replacing ----
 if MAMEY_PDF_LINK_OUTPUT_DIR="$(dirname "$OUT")" "$PYTHON" "$DIR/render_deliverable_pdf.py" "$IN" "$TMP/primary.pdf" >"$TMP/colorpdf.log" 2>&1; then
-  "$PYTHON" - "$TMP/primary.pdf" "$OUT" <<'PY'
-import os, shutil, sys, tempfile
-from pathlib import Path
-draft, out = Path(sys.argv[1]), Path(sys.argv[2])
-fd, staged = tempfile.mkstemp(prefix=f".{out.name}.", suffix=".tmp", dir=out.parent)
-try:
-    with os.fdopen(fd, "wb") as handle, draft.open("rb") as source:
-        shutil.copyfileobj(source, handle)
-    os.link(staged, out)  # refuses an existing destination
-finally:
-    os.unlink(staged)
-PY
+  "$PYTHON" "$DIR/publish_pdf_fallback_pair.py" --primary "$TMP/primary.pdf" "$OUT" "$RECEIPT_JSON"
   echo "wrote $OUT (colorful reportlab)"
   exit 0
 fi

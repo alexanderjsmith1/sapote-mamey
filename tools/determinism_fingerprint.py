@@ -148,10 +148,10 @@ def _canonical_file_bytes(path: Path, package: Path, memo: dict[Path, bytes]) ->
         text = re.sub(r"^Start: .*?  \|  Elapsed: \*\*.*?\*\*$",
                       "Start: <volatile:start_utc>  |  Elapsed: **<volatile:elapsed_seconds>**",
                       text, flags=re.MULTILINE)
-        text = re.sub(r"^Peak RSS: .*? KB  \|  CPU user: .*?s  sys: .*?s$",
+        text = re.sub(r"^Peak RSS: .*? Ki?B  \|  CPU user: .*?s  sys: .*?s$",
                       "Peak RSS: <volatile:peak_rss_kb> KB  |  CPU user: <volatile:cpu_user_seconds>s  sys: <volatile:cpu_system_seconds>s",
                       text, flags=re.MULTILINE)
-        text = re.sub(r"^(\| [^|]+ \|) [0-9.]+ (\| (?:COMPLETE|PASS|FAIL|SKIP|SKIPPED) \|)",
+        text = re.sub(r"^(\| [^|]+ \|) [0-9.]+ (\| [A-Z][A-Z_]* \|)",
                       r"\1 <volatile:elapsed_seconds> \2", text, flags=re.MULTILINE)
         text = re.sub(r"^\*\*Phase sum:\*\* .*?$", "**Phase sum:** <volatile:runtime_totals>",
                       text, flags=re.MULTILINE)
@@ -354,6 +354,9 @@ def _pair_status(result: dict[str, Any]) -> str:
     return "PASS"
 
 
+HASH_SEEDS = {"A": "0", "B": "1"}
+
+
 def _run_package_case(case: dict[str, Any], root: Path, volatile: dict[str, list[str]]) -> dict[str, Any]:
     case_root = root / case["id"]
     input_path = case["input"]
@@ -386,13 +389,16 @@ def _run_package_case(case: dict[str, Any], root: Path, volatile: dict[str, list
     exits = []
     packages = []
     for label in ("A", "B"):
+        # Distinct, recorded hash seeds: output that follows set or dict-of-set order then fails every time,
+        # not only when two random seeds happen to differ, and not never when a caller pins PYTHONHASHSEED.
+        env["PYTHONHASHSEED"] = HASH_SEEDS[label]
         out = case_root / label
         command = [sys.executable, "mamey_run.py", "run", "--strain", case["strain"],
                    "--input-zip", input_path, "--taxonomy", "Synthetic sp.", "--source", "fixture",
                    "--mode", case["mode"], "--outdir", str(out), *case["flags"]]
         completed = _run(command, ROOT, env)
         case_root.mkdir(parents=True, exist_ok=True)
-        run = {"label": label, "exit_code": completed.returncode}
+        run = {"label": label, "exit_code": completed.returncode, "python_hash_seed": HASH_SEEDS[label]}
         for stream in ("stdout", "stderr"):
             content = getattr(completed, stream)
             encoded = content.encode("utf-8")
@@ -419,9 +425,12 @@ def _run_package_case(case: dict[str, Any], root: Path, volatile: dict[str, list
 
 def _run_probe(case: dict[str, Any], root: Path) -> dict[str, Any]:
     env = dict(os.environ)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     outputs = []
     for label in ("A", "B"):
         command = [sys.executable, *case["command"]]
+        if case["kind"] == "pytest" and "no:cacheprovider" not in command:
+            command += ["-p", "no:cacheprovider"]  # a probe must not write .pytest_cache into the bundle
         if case["kind"] == "calibration":
             target = root / case["id"] / f"{label}.json"
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -433,7 +442,7 @@ def _run_probe(case: dict[str, Any], root: Path) -> dict[str, Any]:
             content = (completed.stdout + completed.stderr).encode()
         canonical = content
         if case["kind"] == "pytest":
-            canonical = re.sub(rb" in [0-9]+(?:\.[0-9]+)?s", b" in <elapsed>", content)
+            canonical = re.sub(rb" in [0-9]+(?:\.[0-9]+)?s(?: \([0-9]+(?::[0-9]{2})+\))?", b" in <elapsed>", content)
         outputs.append({"exit_code": completed.returncode,
                         "raw_sha256": hashlib.sha256(content).hexdigest(),
                         "sha256": hashlib.sha256(canonical).hexdigest()})

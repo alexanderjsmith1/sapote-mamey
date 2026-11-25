@@ -8,13 +8,16 @@ after it succeeds.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from mamey import compile_report as cr
+from ._python_fixture_launcher import write_python_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -76,7 +79,7 @@ def test_a_symlink_at_an_output_name_is_never_replaced(tmp_path, monkeypatch):
 
 
 def test_compile_report_has_the_replace_flag():
-    out = subprocess.run(["python3", "mamey_run.py", "compile-report", "--help"], cwd=ROOT,
+    out = subprocess.run([sys.executable, "mamey_run.py", "compile-report", "--help"], cwd=ROOT,
                          capture_output=True, text=True, timeout=120).stdout
     assert "--replace-pdf" in out
 
@@ -109,12 +112,16 @@ def _fake_root(tmp_path):
     (tools / "md_to_docx.sh").write_text(_STUB_DOCX, encoding="utf-8")
     for name in ("build_modeb_deepdive.py", "build_thesis_vignettes.py", "build_gcf_tags.py", "build_size_profile.py"):
         (tools / name).write_text(_STUB_MD, encoding="utf-8")
+    bins = root / "fixture_bin"
+    bins.mkdir()
+    write_python_fixture(bins / "python3", "import os,sys\nos.execv(sys.executable, [sys.executable]+sys.argv[1:])\n")
     return root
 
 
 def _run(root, *args):
     return subprocess.run(["bash", "tools/build_all_deliverables.sh", *args, "cohort", ""], cwd=root,
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "PATH": str(root / "fixture_bin") + os.pathsep + os.environ.get("PATH", "")})
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
@@ -133,3 +140,60 @@ def test_build_all_rerun_fails_without_replace_and_passes_with_it(tmp_path):
     assert pdf.read_text(encoding="utf-8").startswith("PDF ")
     leftovers = [p for p in (root / "deliverables").rglob("*") if ".previous." in p.name]
     assert not leftovers
+
+
+
+def test_existing_pdf_refusal_runs_before_artwork_preparation(tmp_path, monkeypatch):
+    out = _earlier(tmp_path)
+    calls = []
+    monkeypatch.setattr(cr, "_prepare_publication_artwork",
+                        lambda *args, **kwargs: (calls.append(args) or "# draft", {}))
+    result = cr._render_compiled_pdf("# new", out, tmp_path)
+    assert result["status"] == "OUTPUT_EXISTS"
+    assert calls == []
+
+
+def test_retained_render_input_alone_refuses_rerun(tmp_path, monkeypatch):
+    out = tmp_path / "report.pdf"
+    rendered_input = out.with_suffix(".render.md")
+    rendered_input.write_text("# Retained input", encoding="utf-8")
+    monkeypatch.setattr(cr, "_run_pdf_route", _fake_route("WRITTEN"))
+    result = cr._render_compiled_pdf("# New input", out, tmp_path)
+    assert result["status"] == "OUTPUT_EXISTS"
+    assert rendered_input.read_text() == "# Retained input"
+    assert not out.exists()
+
+
+def test_failed_replacement_restores_the_prior_render_input(tmp_path, monkeypatch):
+    out = _earlier(tmp_path)
+    rendered_input = out.with_suffix(".render.md")
+    rendered_input.write_text("# Retained input", encoding="utf-8")
+
+    def failed_render(*args):
+        rendered_input.write_text("# New, failed input", encoding="utf-8")
+        return {"status": "RENDER_FAILED", "path": None}
+
+    monkeypatch.setattr(cr, "_run_pdf_route", failed_render)
+    result = cr._render_compiled_pdf("# New input", out, tmp_path, replace=True)
+    assert result["status"] == "RENDER_FAILED"
+    assert rendered_input.read_text() == "# Retained input"
+    assert out.read_bytes() == b"OLD"
+
+
+def test_backup_failure_restores_files_already_moved(tmp_path, monkeypatch):
+    out = _earlier(tmp_path)
+    appendix = out.with_suffix(".wide_tables_appendix.md")
+    rename = Path.rename
+
+    def fail_appendix_rename(path, destination):
+        if path == appendix:
+            raise OSError("synthetic backup move failure")
+        return rename(path, destination)
+
+    monkeypatch.setattr(Path, "rename", fail_appendix_rename)
+    result = cr._render_compiled_pdf("# New input", out, tmp_path, replace=True)
+    assert result["status"] == "ERROR"
+    assert "synthetic backup move failure" in result["detail"]
+    assert out.read_bytes() == b"OLD"
+    assert appendix.read_text() == "old appendix\n"
+    assert not [path for path in tmp_path.iterdir() if ".previous." in path.name]

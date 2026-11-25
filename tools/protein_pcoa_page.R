@@ -21,7 +21,7 @@ if (!is.null(page$legend$iso_unknown)) lv <- c(lv, "iso_unknown")
 COL <- c(ref = "#b5b5b5", mibig = "#3a78b5", iso_low = "black", iso_mid = "#d6604d", iso_high = "#d6604d", iso_unknown = "#555555")
 FILL <- c(ref = "#b5b5b5", mibig = "#3a78b5", iso_low = "#b2182b", iso_mid = "#f4a582", iso_high = "white", iso_unknown = "white")
 panel <- function(sp) {
-  pts <- as.data.frame(lapply(sp$points, unlist), stringsAsFactors = FALSE); pts$layer <- factor(pts$layer, levels = lv); pts <- pts[order(pts$layer), ]
+  pts <- as.data.frame(lapply(sp$points, unlist), stringsAsFactors = FALSE); pts$layer <- factor(pts$layer, levels = lv); pts <- pts[order(match(as.character(pts$layer), c("ref", "mibig", "iso_mid", "iso_high", "iso_unknown", "iso_low"))), ]   # draw order: lowest-identity tier last, so it is never hidden (legend order stays lv)
   rps <- if (is.null(page$ref_point_scale)) 1 else as.numeric(page$ref_point_scale)   # --ref-point-scale (opt-in)
   cps <- if (is.null(page$cohort_point_scale)) 1 else as.numeric(page$cohort_point_scale)   # --cohort-point-scale (opt-in)
   pts$ps <- ifelse(pts$layer %in% c("ref", "mibig"), rps * 0.17 * sqrt(3 + 1.5 * sqrt(pts$size)), 1.25 * cps)

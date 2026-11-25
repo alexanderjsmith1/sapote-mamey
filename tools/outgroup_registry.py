@@ -104,6 +104,11 @@ def load_registry(path=None):
     return rows
 
 
+def is_rejected(row):
+    """True for a row whose status records the owner's rejection (for example REJECTED_BY_ALEX_2026-09-28)."""
+    return row.get("status", "").strip().upper().startswith("REJECTED")
+
+
 def find_row(genus, scope="genus", path=None):
     r"""Match on ingroup_taxon == genus for the requested scope; genus scope falls back to any match.
 
@@ -132,6 +137,13 @@ def find_row(genus, scope="genus", path=None):
     for row in rows:
         row["registry_provenance"] = binding
     g = genus.strip().lower()
+    # A row the owner rejected is kept in the registry as a record and is never selected.
+    named = [r for r in rows if r["ingroup_taxon"].lower() == g]
+    rows = [r for r in rows if not is_rejected(r)]
+    if named and not any(r["ingroup_taxon"].lower() == g for r in rows):
+        raise RegistryAuthorityError(
+            f"OUTGROUP_REGISTRY_REJECTED: every registry row for '{genus}' is rejected "
+            f"({', '.join(r['status'] for r in named)}); choose another outgroup")
     exact = [r for r in rows if r["ingroup_taxon"].lower() == g and r["tree_scope"] == scope]
     if exact:
         if len(exact) > 1:
@@ -395,7 +407,7 @@ def cmd_genome(a):
 
 
 def cmd_cache16s(a):
-    rows = load_registry()
+    rows = [r for r in load_registry() if not is_rejected(r)]
     if a.genus:
         want = {g.lower() for g in a.genus}
         rows = [r for r in rows if r["ingroup_taxon"].lower() in want]

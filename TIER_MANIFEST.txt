@@ -1,4 +1,4 @@
-# TIER_MANIFEST tier=code version=9.7.465 stamp=20261110v97465a
+# TIER_MANIFEST tier=code version=9.7.466 stamp=20261124v97466a
 ./.github/workflows/ci.yml
 ./.gitignore
 ./AGENTS.md
@@ -1011,6 +1011,7 @@
 ./mamey/dedup_and_guard.py
 ./mamey/deep_bgc_report.py
 ./mamey/deep_data.py
+./mamey/deferral_check.py
 ./mamey/degradation.py
 ./mamey/deliverable_queue.py
 ./mamey/deliverables_registry.py
@@ -1270,6 +1271,7 @@
 ./mamey/tool_database_reader.py
 ./mamey/tool_database_session.py
 ./mamey/tree_heatmap_panel.py
+./mamey/triage_selection.py
 ./mamey/two_pathway.py
 ./mamey/unmatched_gene_addendum.py
 ./mamey/validate.py
@@ -2645,14 +2647,66 @@
 ./tests/test_465_tinycss2_declared_for_svg_guard.py
 ./tests/test_465_tools_read_no_workspace_at_import.py
 ./tests/test_465_xstrain_unscanned_tigrfam_not_absent.py
+./tests/test_466_as_explorer_locus_maps_v9.py
+./tests/test_466_bioactivity_metadata_hold_blocks_pass.py
+./tests/test_466_bioassay_a01_bar_counts_off.py
+./tests/test_466_bioassay_a01_strip_counts_off.py
+./tests/test_466_bioassay_a02_tile_labels_nt_only.py
+./tests/test_466_bioassay_a03_label_row.py
+./tests/test_466_bioassay_a04_genus_labels.py
+./tests/test_466_bioassay_a06_n_labels_clear_axis.py
+./tests/test_466_bioassay_no_reading_label.py
+./tests/test_466_bioassay_repel_iteration_bound.py
+./tests/test_466_biosample_accession_resolved_by_esearch.py
 ./tests/test_466_blastp_class_box_counts_optional.py
+./tests/test_466_blastp_class_figure_group_table.py
+./tests/test_466_blastp_class_figure_no_title_counts.py
+./tests/test_466_blastp_class_key_under_every_panel_labels.py
+./tests/test_466_blastp_class_strain_labels_every_panel.py
+./tests/test_466_blastp_per_protein_ledger.py
+./tests/test_466_build_panel_figure_print.py
+./tests/test_466_build_slot.py
+./tests/test_466_catalog_gene_level_moves.py
 ./tests/test_466_catalog_halogenation_is_domain_decided.py
+./tests/test_466_chitin_counts_clear_median.py
+./tests/test_466_dashed_extra_links_ruling813.py
+./tests/test_466_deferral_check_in_verifiers.py
+./tests/test_466_deferral_lint.py
+./tests/test_466_determinism_distinct_hash_seeds.py
 ./tests/test_466_domain_reference_rule_anchors.py
+./tests/test_466_enzyme_catalog_page_family_extra.py
+./tests/test_466_enzyme_catalog_page_phone_and_family_groups.py
+./tests/test_466_family_counts_basis_and_single_region.py
+./tests/test_466_figure_titles_start_with_a_capital.py
+./tests/test_466_gap_rescue_draw_all_accepted.py
+./tests/test_466_gap_rescue_no_target_limit.py
+./tests/test_466_gate_sha_pins_match_files.py
+./tests/test_466_ingest_all_runner_lanes.py
+./tests/test_466_intake_reports_completion_tier.py
 ./tests/test_466_kcb_similarity_boundaries.py
+./tests/test_466_kribbella_colour.py
+./tests/test_466_locus_figure_pages_landscape_width_stacks_to_its_page.py
+./tests/test_466_locus_map_key_and_product_capitals.py
+./tests/test_466_manifest_required_fields_before_gates.py
+./tests/test_466_max4_type_mark_superscript.py
 ./tests/test_466_multi_reference_aligned_layout.py
+./tests/test_466_multi_reference_partner_region.py
+./tests/test_466_nearest_type_map_fixed_host_colors.py
+./tests/test_466_one_protein_one_reference_gene.py
+./tests/test_466_outgroup_rejected_rows_never_selected.py
+./tests/test_466_palette_sciscionella_nocardioides.py
+./tests/test_466_placement_display_type_mark_superscript.py
+./tests/test_466_protein_space_key_capitals.py
+./tests/test_466_protein_space_low_tier_drawn_last.py
 ./tests/test_466_rggmci_score_boundaries.py
+./tests/test_466_rid_runner_accession_from_hit_id.py
+./tests/test_466_rid_runner_clusterednr_quiet_polling.py
+./tests/test_466_rid_runner_rtoe_first_check.py
+./tests/test_466_rid_runner_status_gap.py
 ./tests/test_466_ripp_precursor_table.py
+./tests/test_466_seal_package_needs_source_bundle.py
 ./tests/test_466_thioamide_nrp_is_not_thioamitide.py
+./tests/test_466_trigger_bgc_counts_key_order.py
 ./tests/test_ab_diagnostic_triggers.py
 ./tests/test_absent_median_is_not_a_zero_v97438.py
 ./tests/test_accession_strain_id_kept_without_opt_in_v9_7_458.py
@@ -2718,6 +2772,7 @@
 ./tests/test_b2_structured_evaluators.py
 ./tests/test_b4_mixed_mode_pca1.py
 ./tests/test_b4_tier_aggregation_pca4.py
+./tests/test_b7_adversarial.py
 ./tests/test_backfill_curated_preservation_v9_7_116.py
 ./tests/test_backlog_v9748.py
 ./tests/test_batch_mibig_comparator_context_v97435.py
@@ -2991,6 +3046,7 @@
 ./tests/test_class_architecture.py
 ./tests/test_class_believability_lq_path_01.py
 ./tests/test_class_frequency_grounding_lq_np01.py
+./tests/test_class_label_overlap_guard.py
 ./tests/test_claude_409_claim_safety_enforce.py
 ./tests/test_claude_409_claimsafety_coverage.py
 ./tests/test_claude_409_claimsafety_normalize.py
@@ -3122,6 +3178,7 @@
 ./tests/test_controlled_import_smoke.py
 ./tests/test_convergence_band.py
 ./tests/test_corason_adapter.py
+./tests/test_crawl_neutral_missing_strain.py
 ./tests/test_cross_assistant_bootstrap_discoverability.py
 ./tests/test_cross_strain_card_context.py
 ./tests/test_cross_strain_denominator_audit_ambiguous_window_bc2.py
@@ -3248,6 +3305,7 @@
 ./tests/test_exclusions_ssot.py
 ./tests/test_exemplar_no_foreign_loci_v97250.py
 ./tests/test_exemplars_are_clean_v97247.py
+./tests/test_explain_complete_issues.py
 ./tests/test_exploration_identity_independent.py
 ./tests/test_exploration_native_identity_independent.py
 ./tests/test_export_archive_reporting.py
@@ -3385,6 +3443,8 @@
 ./tests/test_gene_first_stage_v21_coordinate_hash_v97402.py
 ./tests/test_gene_first_store_bridge_v1.py
 ./tests/test_gene_level_v9_7_294.py
+./tests/test_gene_move_table_shape.py
+./tests/test_gene_moves_identity_adversarial.py
 ./tests/test_gene_table_data_only.py
 ./tests/test_generated_surface_ownership.py
 ./tests/test_generic_no_pack_v9_7_381.py
@@ -3635,6 +3695,7 @@
 ./tests/test_manifest_selected_python_integration.py
 ./tests/test_manifest_short.py
 ./tests/test_manual_shared_strain.py
+./tests/test_map_display_layout.py
 ./tests/test_marker_candidate_search.py
 ./tests/test_marker_catalog.py
 ./tests/test_marker_token_boundary_v9_7_115.py
@@ -4078,6 +4139,7 @@
 ./tests/test_release_workflow_record.py
 ./tests/test_release_workflow_termination.py
 ./tests/test_release_zip_hygiene.py
+./tests/test_remaining_source_no_lane_labels.py
 ./tests/test_remediate_only_touches_cards.py
 ./tests/test_remediate_phantom_locus_v97250.py
 ./tests/test_render_activity_lead_reports_v97405.py
@@ -4121,6 +4183,7 @@
 ./tests/test_rggmci_cohort_rollup_v9_7_117.py
 ./tests/test_rggmci_d2d3_consistency.py
 ./tests/test_rggmci_r1r2r3.py
+./tests/test_rggmci_repo_regeneration.py
 ./tests/test_rggmci_rescue_atlas.py
 ./tests/test_rggmci_shared_class_substring_collision.py
 ./tests/test_rggmci_shared_functional_context_m5.py
@@ -4278,6 +4341,7 @@
 ./tests/test_sol02_authored_context_and_numeric_inputs.py
 ./tests/test_sol03_receipt_persistence_contract_round03.py
 ./tests/test_source_availability.py
+./tests/test_source_comments_no_lane_labels.py
 ./tests/test_spec_only_axis_metadata.py
 ./tests/test_species_dedup_accession_key_v97396.py
 ./tests/test_sprint1_linters.py
@@ -4308,6 +4372,7 @@
 ./tests/test_strain_modeb_native_inventory_trials.py
 ./tests/test_strain_modeb_s1_s8_citation_receipt.py
 ./tests/test_strain_report_and_labels_v9_7_293.py
+./tests/test_strain_sheet_assay_identity.py
 ./tests/test_strict_disclosure_redaction_v97405.py
 ./tests/test_strict_paths_dangling_refs.py
 ./tests/test_strict_source_disclosure_audit_v97395.py
@@ -4377,7 +4442,9 @@
 ./tests/test_tip_label_grammar_v9_7_416.py
 ./tests/test_tip_label_identity_followon.py
 ./tests/test_tip_label_parsers_v97414.py
+./tests/test_title_scanner_boundaries.py
 ./tests/test_tool_atomic_output_wiring.py
+./tests/test_tool_comments_no_lane_labels.py
 ./tests/test_tool_database_reader.py
 ./tests/test_tool_database_session.py
 ./tests/test_tool_front_doors.py
@@ -4569,6 +4636,7 @@
 ./tools/apply_dapr_boards.py
 ./tools/archive_leak_scan.py
 ./tools/arts_ingest.py
+./tools/as_explorer_template.html
 ./tools/assembly_qc_check.py
 ./tools/assembly_stats_table.py
 ./tools/audit_blastp_zero_alignment.py
@@ -4651,10 +4719,12 @@
 ./tools/blastp_monitoring/plot_crawl_proteins_24_96h.py
 ./tools/blastp_monitoring/plot_crawl_recent.py
 ./tools/blastp_monitoring/plot_usable_6h.py
+./tools/blastp_protein_ledger.py
 ./tools/blastp_query_index.py
 ./tools/blastp_tag_position_audit.py
 ./tools/build_activity_decision_trees.py
 ./tools/build_all_deliverables.sh
+./tools/build_as_explorer.py
 ./tools/build_bgc_markers.py
 ./tools/build_card_workbook.py
 ./tools/build_causemap.py
@@ -4709,6 +4779,7 @@
 ./tools/build_scanner_hmm.py
 ./tools/build_siderophore_atlas.py
 ./tools/build_size_profile.py
+./tools/build_slot.py
 ./tools/build_subset_panel.py
 ./tools/build_tfbs_profile.py
 ./tools/build_thesis_diagrams.py
@@ -4794,6 +4865,7 @@
 ./tools/cut_audit.py
 ./tools/cut_preflight.sh
 ./tools/dark_gene_scan.py
+./tools/deferral_lint.py
 ./tools/definitive_bgc_ranker.py
 ./tools/deliverable_citation_audit.py
 ./tools/delivery_capability_card.py
@@ -4842,6 +4914,7 @@
 ./tools/gap_rescue_join_runs.py
 ./tools/gap_rescue_locus_map.py
 ./tools/gap_rescue_panel_figure.py
+./tools/gap_rescue_shared_protein.py
 ./tools/gate_mutation_probe.py
 ./tools/gate_mutation_table.tsv
 ./tools/gate_registry.tsv
@@ -5121,6 +5194,7 @@
 ./tools/standalone_delivery_audit.py
 ./tools/strain_bigscape_report.py
 ./tools/strain_level_bgc_logic.py
+./tools/strain_sheet_assay_states.py
 ./tools/strain_slides.py
 ./tools/strain_slides_pcoa.py
 ./tools/strict_source_disclosure_audit.py

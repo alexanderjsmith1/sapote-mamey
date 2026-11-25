@@ -12,7 +12,9 @@ DT = Path(__file__).resolve().parents[1] / "deliverable_tools"
 def _load(name, monkeypatch, root):
     monkeypatch.setenv("SAPOTE_WORKSPACE_ROOT", str(root))
     monkeypatch.syspath_prepend(str(DT))
-    sys.modules.pop(name, None)
+    # Record absence as well as an existing module before forcing a fresh import.
+    monkeypatch.setitem(sys.modules, name, None)
+    monkeypatch.delitem(sys.modules, name)
     return importlib.import_module(name)
 
 

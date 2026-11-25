@@ -47,7 +47,7 @@ def strip_args(tmp_path):
                  _report_type_evidence=contract.reviewed_type_map([str(tmp_path/"reviewed.tsv")], TIPS, query_tips=["ZZ_101", "ZZ_102"]))
 
 
-def fake_renderer(tmp_path, monkeypatch, *, fail_variant=None, missing=False, mutate_input=False):
+def fake_renderer(tmp_path, monkeypatch, *, fail_variant=None, missing=False, mutate_input=False, mutate_context=False, invalid_image=False):
     executable = tmp_path/"selected Rscript"; executable.write_text("synthetic executable identity only; never executed")
     monkeypatch.setattr(shutil, "which", lambda command: str(executable))
     calls = []
@@ -81,8 +81,13 @@ def fake_renderer(tmp_path, monkeypatch, *, fail_variant=None, missing=False, mu
         table(child/f"{stem}_validation.tsv", [dict(check=name,status="PASS") for name in checks])
         if mutate_input:
             (child/"title.txt").write_text("changed input")
+        if mutate_context:
+            context = tmp_path / "color_strip_controls_Genus/context.json"
+            context.write_text(context.read_text() + "\n")
         return SimpleNamespace(returncode=0)
     monkeypatch.setattr(native.subprocess, "run", run)
+    if not invalid_image:
+        monkeypatch.setattr(native, "_stamp_strip_images", lambda artifacts, renderer: None)
     return calls
 
 
@@ -95,6 +100,15 @@ def test_two_fresh_variant_children_preserve_first_receipt_after_later_render(tm
     result = execute_strips(tmp_path)
     assert result["state"] == "RENDERED_WITH_OMISSIONS" and len(calls) == 2
     assert result["kept"] == 4 and result["omitted"] == 4
+    top_receipt = json.loads(Path(result["receipt"]).read_text())
+    sources = top_receipt["source_inputs"]
+    assert {"tree.newick", "labelmap.tsv", "owner.tsv", "resolved.tsv", "reviewed.tsv",
+            "phylo_place.py", "build_placement_panel_inputs.py", "_placement_report_metadata.py",
+            "render_placement_COLOR_STRIPS.R"} <= {Path(path).name for path in sources}
+    for record in [*sources.values(), top_receipt["builder_context"]]:
+        payload = Path(record["creation_path"]).read_bytes()
+        assert hashlib.sha256(payload).hexdigest() == record["sha256"]
+        assert len(payload) == record["size"]
     first, second = result["variants"]
     assert first["state"] == second["state"] == "RENDERED"
     assert first["receipt"] != second["receipt"]
@@ -112,14 +126,18 @@ def test_two_fresh_variant_children_preserve_first_receipt_after_later_render(tm
     assert before == {str(path): path.read_bytes() for path in (tmp_path/"color_strips").rglob("*") if path.is_file()}
 
 
-@pytest.mark.parametrize("kind", ["second_failure", "missing_output", "changed_input"])
+@pytest.mark.parametrize("kind", ["second_failure", "missing_output", "changed_input", "invalid_image"])
 def test_requested_child_failure_is_visible_and_never_claimed_rendered(tmp_path, monkeypatch, kind):
     _fixture(tmp_path)
     calls = fake_renderer(tmp_path, monkeypatch, fail_variant="experiment_id" if kind == "second_failure" else None,
-                          missing=kind == "missing_output", mutate_input=kind == "changed_input")
+                          missing=kind == "missing_output", mutate_input=kind == "changed_input",
+                          invalid_image=kind == "invalid_image")
     result = execute_strips(tmp_path)
     assert result["state"] == "HOLD_REQUESTED_STRIPS" and result["requested"]
     assert result["variants"][-1]["state"] == "HOLD"
+    if kind == "invalid_image":
+        assert "STRIP_IMAGE_STAMP_FAILED" in result["variants"][-1]["reason"]
+        assert "artifacts" not in result["variants"][-1]
     receipt = json.loads(Path(result["receipt"]).read_text())
     assert receipt["state"] == "HOLD_REQUESTED_STRIPS"
     if kind == "second_failure":
@@ -221,3 +239,12 @@ def test_explicit_selected_real_r_renderer_synthetic_saved_geometry(tmp_path, mo
         assert "Length evidence state: NOT_RECORDED" in caption
         receipts.append(artifacts)
     assert len(receipts) == 2
+
+
+def test_preparation_context_drift_holds_the_strip_attempt(tmp_path, monkeypatch):
+    _fixture(tmp_path)
+    fake_renderer(tmp_path, monkeypatch, mutate_context=True)
+    result = execute_strips(tmp_path)
+    assert result["state"] == "HOLD_REQUESTED_STRIPS"
+    assert "STRIP_SOURCE_CHANGED" in result["reason"]
+    assert json.loads(Path(result["receipt"]).read_text())["state"] == "HOLD_REQUESTED_STRIPS"

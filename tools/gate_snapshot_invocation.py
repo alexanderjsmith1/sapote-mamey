@@ -9,8 +9,8 @@ import sys
 
 from gate_snapshot_contract import compare
 
-GATE_SHA256 = '6f9e63af2e96ddfad31aba78136b22b3d8263de0c7b5df6900f7c6097cd52e1c'
-WRAPPER_SHA256 = 'ed02dc55052579f3ab62f778694f2f321037a05e26b0cd49eb9e4b789cd064c5'
+GATE_SHA256 = '3f5bd93b7fffb01d888304bf2dd3781d64ddc4207ff36998d20c24dce21fefc8'
+WRAPPER_SHA256 = '6396a3390f2b6fda02c4d61b977c5931b7e742d043c1346e313eac8a1267756a'
 WRAPPER = Path(__file__).resolve().parent / 'gate_structured_snapshot.py'
 
 
