@@ -5,7 +5,7 @@
     "document": 572,
     "generated": 21,
     "optional-hook": 8,
-    "tool": 584
+    "tool": 591
   },
   "document_lifecycles": {
     "CURRENT_NAVIGATION_DECLARED": 143,
@@ -19,7 +19,7 @@
     {
       "bytes": 21927,
       "path": "CURRENT_DOCS_INDEX.md",
-      "sha256": "b7d39e688d78c8010ecb4ea3ff682c1f45b4f1daa19546233943ac9e7ce04d95"
+      "sha256": "e5dca3419efd97f42376db751b6b56afc0f21da5ac53cd152430a53e85ce08d4"
     },
     {
       "bytes": 8484,
@@ -34,27 +34,27 @@
     {
       "bytes": 11911,
       "path": "docs/EXTERNAL_TOOL_INVENTORY.md",
-      "sha256": "460c9c4564f7ad9ca8c9267ca56a6f0ae1f9dbf5aaffadfe3bb6d1cb04eb3d79"
+      "sha256": "7ccc0093dc1554dfe07f257aef51ffda04cad68dacc559cb3172eb6d401d7ec8"
     },
     {
       "bytes": 85989,
       "path": "docs/GLOSSARY.md",
-      "sha256": "b1f007b79eac9cf5784f60fcebcc315f63f2a3af338fa28228836a15256a61da"
+      "sha256": "d6230aea02ec603935e4cc8ca6c34d6925b21d2071a626832de1834041d26f4c"
     },
     {
       "bytes": 3808,
       "path": "docs/GUIDE/01_User_Manual.md",
-      "sha256": "0f0a7a4e1213113e39ede796b2cda91022804eb8a41091bd6d6b87421b6a7256"
+      "sha256": "ad2ec944a598860841ce754d8dd7bc1f861f4bdcd1b135711e8ff2a069e14a70"
     },
     {
       "bytes": 3881,
       "path": "docs/GUIDE/02_Quick_Guide.md",
-      "sha256": "76dd5fa1a92701cc399808cc5f5a22ad5054ae27fab812a195515d83211d4410"
+      "sha256": "77aa32cf6309163f3a17fd9fac49205a2aacd5ddd5942a1b65322fd1569a7c6f"
     },
     {
       "bytes": 23524,
       "path": "docs/GUIDE/06_Concepts_QandA.md",
-      "sha256": "4d83714727f4ca593e4bb17ed929d781f851ceaaafd1c7bde5b827df262ca6d1"
+      "sha256": "ccb2aace54c77214ffe32a3440a725a05e066810a2560d9d757c0a517c0b6912"
     },
     {
       "bytes": 8388,
@@ -2395,9 +2395,9 @@
       "path": "CHANGELOG.md",
       "regeneration_rule": "Edit this maintained document; regenerate maintenance navigation. Semantic currentness needs content review.",
       "source": {
-        "bytes": 106708,
+        "bytes": 109940,
         "path": "CHANGELOG.md",
-        "sha256": "511bb1861b81f41060ecdfaf562299da1453daff32991d82e99a614d5a787ff3"
+        "sha256": "09c6d090f6ca27c54e822982ff8e2c18ad8596888f3018f91101a47d535edc2d"
       }
     },
     {
@@ -2441,7 +2441,7 @@
       "source": {
         "bytes": 21927,
         "path": "CURRENT_DOCS_INDEX.md",
-        "sha256": "b7d39e688d78c8010ecb4ea3ff682c1f45b4f1daa19546233943ac9e7ce04d95"
+        "sha256": "e5dca3419efd97f42376db751b6b56afc0f21da5ac53cd152430a53e85ce08d4"
       }
     },
     {
@@ -3273,7 +3273,7 @@
       "source": {
         "bytes": 8081,
         "path": "docs/CLAUDE_CHATGPT_HANDOFF_PROTOCOL.md",
-        "sha256": "1da5025b53a3f8c1d9b956eb48596eead7d7109a787991caa2924cdaa7c0b686"
+        "sha256": "42d14cee8972a7f8ade924c44a09d23379eb53f4b80ec98b02951263b8848501"
       }
     },
     {
@@ -3835,9 +3835,9 @@
       "path": "docs/ENGINE_LINEAGE.md",
       "regeneration_rule": "Edit this maintained document; regenerate maintenance navigation. Semantic currentness needs content review.",
       "source": {
-        "bytes": 35056,
+        "bytes": 36078,
         "path": "docs/ENGINE_LINEAGE.md",
-        "sha256": "03d85c8782814962fe74d7a031c3197b689c8be418b1c51c4578add8a00850a2"
+        "sha256": "10824cc4140e7da5c6e815b99bc97ecdf47461934ecf07d1e9da760b1949a5b8"
       }
     },
     {
@@ -3965,7 +3965,7 @@
       "source": {
         "bytes": 11911,
         "path": "docs/EXTERNAL_TOOL_INVENTORY.md",
-        "sha256": "460c9c4564f7ad9ca8c9267ca56a6f0ae1f9dbf5aaffadfe3bb6d1cb04eb3d79"
+        "sha256": "7ccc0093dc1554dfe07f257aef51ffda04cad68dacc559cb3172eb6d401d7ec8"
       }
     },
     {
@@ -4043,9 +4043,9 @@
       "path": "docs/FIGURES_START_HERE.md",
       "regeneration_rule": "Edit this maintained document; regenerate maintenance navigation. Semantic currentness needs content review.",
       "source": {
-        "bytes": 17012,
+        "bytes": 18546,
         "path": "docs/FIGURES_START_HERE.md",
-        "sha256": "daacdd842f2e692b601a7a2cb31e0a3d6f3e19454221eb6f0c2fe977575fbfdc"
+        "sha256": "33c0a1361c301539de74425ced9adcd663ebbc5bfb029b44c7c3d112ed6d6674"
       }
     },
     {
@@ -4059,9 +4059,9 @@
       "path": "docs/FIGURE_CATALOG.md",
       "regeneration_rule": "Edit this maintained document; regenerate maintenance navigation. Semantic currentness needs content review.",
       "source": {
-        "bytes": 12209,
+        "bytes": 13107,
         "path": "docs/FIGURE_CATALOG.md",
-        "sha256": "8949e54307426affbc39c75efd9c647c0b81ffb81abe5ffc08ad8c38dfd34ce9"
+        "sha256": "8066e3a7957b565220a1a6fe5c0e9f9211a417aa8818fe1a3c02b49c68e5659f"
       }
     },
     {
@@ -4265,7 +4265,7 @@
       "source": {
         "bytes": 85989,
         "path": "docs/GLOSSARY.md",
-        "sha256": "b1f007b79eac9cf5784f60fcebcc315f63f2a3af338fa28228836a15256a61da"
+        "sha256": "d6230aea02ec603935e4cc8ca6c34d6925b21d2071a626832de1834041d26f4c"
       }
     },
     {
@@ -4345,7 +4345,7 @@
       "source": {
         "bytes": 1784,
         "path": "docs/GUIDE/00_README.md",
-        "sha256": "a97161edd456d585f977cddcfda8bc8aaa22c96ed1bb181063651eefa5e62850"
+        "sha256": "ff13db2329120aceba7b7609c71cced74fc90ecf47d64890903e52dbc8adfd5b"
       }
     },
     {
@@ -4361,7 +4361,7 @@
       "source": {
         "bytes": 3808,
         "path": "docs/GUIDE/01_User_Manual.md",
-        "sha256": "0f0a7a4e1213113e39ede796b2cda91022804eb8a41091bd6d6b87421b6a7256"
+        "sha256": "ad2ec944a598860841ce754d8dd7bc1f861f4bdcd1b135711e8ff2a069e14a70"
       }
     },
     {
@@ -4377,7 +4377,7 @@
       "source": {
         "bytes": 3881,
         "path": "docs/GUIDE/02_Quick_Guide.md",
-        "sha256": "76dd5fa1a92701cc399808cc5f5a22ad5054ae27fab812a195515d83211d4410"
+        "sha256": "77aa32cf6309163f3a17fd9fac49205a2aacd5ddd5942a1b65322fd1569a7c6f"
       }
     },
     {
@@ -4425,7 +4425,7 @@
       "source": {
         "bytes": 23524,
         "path": "docs/GUIDE/06_Concepts_QandA.md",
-        "sha256": "4d83714727f4ca593e4bb17ed929d781f851ceaaafd1c7bde5b827df262ca6d1"
+        "sha256": "ccb2aace54c77214ffe32a3440a725a05e066810a2560d9d757c0a517c0b6912"
       }
     },
     {
@@ -4457,7 +4457,7 @@
       "source": {
         "bytes": 5319,
         "path": "docs/HOW_TO_USE.md",
-        "sha256": "73f93e18f9167383d2824b22090ca08fdde80856f8fc7dd8376c375694d82bc3"
+        "sha256": "73e39dd4324e9caeef4d2c0f0274ddd44aed7b1c409bf5961d59edb96516c36a"
       }
     },
     {
@@ -5343,9 +5343,9 @@
       "path": "docs/ONLINE_BLASTP_PROTOCOL.md",
       "regeneration_rule": "Edit this maintained document; regenerate maintenance navigation. Semantic currentness needs content review.",
       "source": {
-        "bytes": 18089,
+        "bytes": 21102,
         "path": "docs/ONLINE_BLASTP_PROTOCOL.md",
-        "sha256": "19571bf282ff5177891933675e06dec45ee2a439498bafdb05f9a0353e6c1a6a"
+        "sha256": "82962009a16dbf924cf0500e656d4471e5fbc2c447244f71cda07bea2a7b41df"
       }
     },
     {
@@ -5713,7 +5713,7 @@
       "source": {
         "bytes": 5028,
         "path": "docs/PLAYBOOK.md",
-        "sha256": "8583c8c8d8f218a308637411b1dc304c8b858918fd4e66759f9ea772ac5dcb63"
+        "sha256": "1fd23036cd445595b9ddc6f6d0608046376b39a89b5528247eeb03856446370b"
       }
     },
     {
@@ -6033,7 +6033,7 @@
       "source": {
         "bytes": 12269,
         "path": "docs/RELEASE_CHECKLIST_v9.md",
-        "sha256": "604baf8d6546954a44929fa5a99b734a4859f7b76a06498a7fcde8616594cf8a"
+        "sha256": "2e37629a0846d3d394cff2e302d11259af114e13aa15c9046787a6441cbbe271"
       }
     },
     {
@@ -6897,7 +6897,7 @@
       "source": {
         "bytes": 272,
         "path": "docs/TIER_NOTE_CODE.md",
-        "sha256": "cf50bb49dbe536e1641c8cf962f5fb79d8cf65b2a74eb5a7e4a48dcc86e4532c"
+        "sha256": "35b69c7cd63ec31f1aa5fc9363183326926c6ff873d60bdf441eb73c88248cbc"
       }
     },
     {
@@ -6913,7 +6913,7 @@
       "source": {
         "bytes": 8259,
         "path": "docs/TIER_SET_EXPLAINER.md",
-        "sha256": "7c9aead25479145209183c771af0a9585f65933af36751c10e69619364b707ff"
+        "sha256": "515c82f16e58e7cfa2f7629290cf15b942fed16d79bae9a312ad4b0fe0910463"
       }
     },
     {
@@ -7369,7 +7369,7 @@
       "source": {
         "bytes": 7684,
         "path": "docs/development/METHODS_IMPLEMENTATION_SOURCE_MAP.md",
-        "sha256": "16aff36c67b5cec90a790631439304aeb3ffa730d4f3c1e0ab53850d6488b43b"
+        "sha256": "c26214443c0332ef982031279301c3300bc744fb5d3008237183b0739fbcfcc0"
       }
     },
     {
@@ -10345,7 +10345,7 @@
       "source": {
         "bytes": 36334,
         "path": "docs/reference/01_Math_Reference_VolI.md",
-        "sha256": "5b8862cb54930efd0ab672b8c4b4c015281fc97c5e82f20a5496feaf208c1b33"
+        "sha256": "63996340e3724b0545d7a0733928b97e71d3d372a5a64710c42f1ba8e3a1f4bd"
       }
     },
     {
@@ -10361,7 +10361,7 @@
       "source": {
         "bytes": 176812,
         "path": "docs/reference/02_Math_Reference_VolII.md",
-        "sha256": "8802ec2c8233dfea09dbba2600aa121ac5148b9f6d00d3f1ad322e27443a6c11"
+        "sha256": "8f7adf53d0a4156a304634784af19677d8418b4f1fe47ea7db6444da38f664f6"
       }
     },
     {
@@ -10377,7 +10377,7 @@
       "source": {
         "bytes": 391,
         "path": "docs/reference/03_Plumbing_Reference.md",
-        "sha256": "9bf70247c1b013f111a206d435fd08e6c3973b7407519865048902b431e25f2a"
+        "sha256": "5d43a76d84cc46ca84fcc873d0a35fe12e1be89675cb85b4487c3d69596f959a"
       }
     },
     {
@@ -10473,7 +10473,7 @@
       "source": {
         "bytes": 8885,
         "path": "docs/reference/METHODS_TECHNICAL_APPENDIX.md",
-        "sha256": "44a6ca527c836d70909cffebff56cbf0d2e6e88dd7e499bfaba2bac83c05c350"
+        "sha256": "93350ba33490cceba81614b0a4eb1e1f1aaf84a66e9c2ccd6361634673e6ceb8"
       }
     },
     {
@@ -10681,7 +10681,7 @@
       "source": {
         "bytes": 2462,
         "path": "docs/standalone/CHATGPT_BATCH_PROTOCOL.md",
-        "sha256": "4fa6ddbc600e8c02c525c7239b5841fa7b2fcb62359108ad5504adfb31c29a6f"
+        "sha256": "02aecf8ee8ba8ab02a559468f6617afc4a08f48c2d2c9674700cee869a809e81"
       }
     },
     {
@@ -10697,7 +10697,7 @@
       "source": {
         "bytes": 3046,
         "path": "docs/standalone/MAMEY_STANDALONE_CHATGPT_README.md",
-        "sha256": "9fd5386d6bd2c85b1cc45786cdc147d6026ec3e092f4d9d462f4225c32bc680e"
+        "sha256": "ad7a0a3c36b8f97adb167925c285e831aea40cede0910248a9dd5351a8e69d03"
       }
     },
     {
@@ -10713,7 +10713,7 @@
       "source": {
         "bytes": 3637,
         "path": "docs/standalone/RUN_MAMEY_IN_CHATGPT.md",
-        "sha256": "30247e988724b532413b6560d04179a76663121c27db5b5e655bb031146d6aa9"
+        "sha256": "d36c21c3c93c6dbdcc0e982dc1446c1bb4c4d7780a2cab7cdc185c1f752beefd"
       }
     },
     {
@@ -10729,7 +10729,7 @@
       "source": {
         "bytes": 8494,
         "path": "docs/templates/MANUSCRIPT_METHODS_IMPLEMENTATION_TEMPLATE.md",
-        "sha256": "d1e295c4b029c69560588a80f12b12a24a1969e5d39fae569e56a8180b69a025"
+        "sha256": "1613748d1caede0a057ffe9e5fd7a47aa003d6bfa3e8b3d65b03a9f0b6217685"
       }
     },
     {
@@ -10953,7 +10953,7 @@
       "source": {
         "bytes": 373,
         "path": "docs/user_guides/comprehensive_glossary.md",
-        "sha256": "92d676ff07eda04278245325c5109a0ebb3b69a03c316ed1fa131c867cd9f11d"
+        "sha256": "5df25277be30e06a2fbaab7a4d118e68b19633ed79244e977c3d5189aac4c497"
       }
     },
     {
@@ -10985,7 +10985,7 @@
       "source": {
         "bytes": 396,
         "path": "docs/user_guides/operational_reference.md",
-        "sha256": "5f8ea568521a0db1862b67b5775a204734627bea50f239e38a1066f26c35817c"
+        "sha256": "9debe042b818603f8b1ab1ad07c2f5c30dc11439c8ac6bc87349cd37f566e3f9"
       }
     },
     {
@@ -11001,7 +11001,7 @@
       "source": {
         "bytes": 3771,
         "path": "docs/user_guides/sapote_kernel_guide.md",
-        "sha256": "e16112c6b835cee603d58b8dd826d2a75957d6f59123e85da5fc8721330ee0b1"
+        "sha256": "4fc9d579ee4f408fc2cde141d88f1129c98519f6d40f41fad05d96c625710e12"
       }
     },
     {
@@ -11049,7 +11049,7 @@
       "source": {
         "bytes": 344,
         "path": "wiki/Audience-Start-Paths.md",
-        "sha256": "efea176c15dd7bf2ed7c5a546dd5175166a75b5ef328d6a7cbbf8df2e9ca50bc"
+        "sha256": "642a348f4db83e52ad91086fda035263436cb8810fb1dfbdc6bdec76123d653a"
       }
     },
     {
@@ -11169,7 +11169,7 @@
       "source": {
         "bytes": 1776,
         "path": "wiki/Encyclopedia.md",
-        "sha256": "88ef20e0de36cfb91f46a3c2f879786bfc3463bd6f0be289c5658533565ef28b"
+        "sha256": "4a8cf25055b31ae53ac5a70c45cedbeb2f6a8f098cad7c39f859dfc69a3d2ff8"
       }
     },
     {
@@ -11273,7 +11273,7 @@
       "source": {
         "bytes": 21430,
         "path": "wiki/Mode-B.md",
-        "sha256": "39d321d0c68c9f12ba1bd5d34d0a22bd108e9857a312edb1ef225c1a99dc8a61"
+        "sha256": "08315fb946ea081b841ed32e7fc60fd59f9061fcac2753801611351ca3e2cc54"
       }
     },
     {
@@ -11341,7 +11341,7 @@
       "source": {
         "bytes": 12662,
         "path": "wiki/Researcher-Recipes.md",
-        "sha256": "e1ee7166e1a1b305af9a3c82de7e6028453d38feabcab4aa19e284b842a0391f"
+        "sha256": "35e6f986b3d817ebf162756262f7450d900a5ea8153077e771d5d72df73bfc74"
       }
     },
     {
@@ -11417,7 +11417,7 @@
       "source": {
         "bytes": 10659,
         "path": "wiki/What-It-Does-and-Limitations.md",
-        "sha256": "4fbef77f58f342ebbc71f9d4e7707ed56d94732ae3e593bcd74dbb2fb98f0a0c"
+        "sha256": "13a79e8cd5111fc289ccf66ff3f26b12283aa7809c3dcd55ee859b4bf3cfe9b6"
       }
     },
     {
@@ -11433,7 +11433,7 @@
       "source": {
         "bytes": 1204,
         "path": "wiki/_Sidebar.md",
-        "sha256": "179180352e653b0a1dfc174101970ed119ae3172c9eaebd1421351e4c39d0053"
+        "sha256": "44506131b90ae3899d3c47c9c98c4f81ff7f78acb65fd9adecbf7c179642f549"
       }
     },
     {
@@ -13205,9 +13205,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 5601,
+        "bytes": 5625,
         "path": "tools/bioassay_paper_set.py",
-        "sha256": "0f7a76b82a47fb94d6d1bb2d3f6898668051a01f8a3cc3f4936953f87999f9c6"
+        "sha256": "38efb97d26ca606e9a195468ae781cfe9e274f9446a20bdc694f40de0b950e7e"
       }
     },
     {
@@ -13250,6 +13250,20 @@
         "bytes": 14303,
         "path": "tools/bioassay_to_activity_channel.py",
         "sha256": "80ceebbba69704e1e31ea4a9f2d44e08a10a3b6c6de48d6515fbe4b4077f76af"
+      }
+    },
+    {
+      "id": "tool:tools/blastp_bgc_coverage.py",
+      "kind": "tool",
+      "lifecycle": "SOURCE_DISCOVERED_REVIEW_HOLD",
+      "owner_paths": [
+        "tools/blastp_bgc_coverage.py"
+      ],
+      "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
+      "source": {
+        "bytes": 20158,
+        "path": "tools/blastp_bgc_coverage.py",
+        "sha256": "ab16a5bf585297d64d0d49e5ca9df00ab023e689fa3db1fb604f5a99d0da2453"
       }
     },
     {
@@ -13317,9 +13331,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 71101,
+        "bytes": 76903,
         "path": "tools/blastp_crawl/nr_rid_runner.py",
-        "sha256": "219a70c2cb4ce960c59a9fd1315b332f7c9b82c50aca83c8691f89662b54d296"
+        "sha256": "f3c4189f530de7fe6584f233601b93135c3cba7c33bf6ed39e5a5c41de8a8ce8"
       }
     },
     {
@@ -13348,6 +13362,20 @@
         "bytes": 4540,
         "path": "tools/blastp_crawl/split_multi_panels.py",
         "sha256": "b79457e84a0f6edafae1c137964fadaf520d0ecfd7a0ae4013097667e3370377"
+      }
+    },
+    {
+      "id": "tool:tools/blastp_crawl/stage_bgc_queries.py",
+      "kind": "tool",
+      "lifecycle": "SOURCE_DISCOVERED_REVIEW_HOLD",
+      "owner_paths": [
+        "tools/blastp_crawl/stage_bgc_queries.py"
+      ],
+      "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
+      "source": {
+        "bytes": 14370,
+        "path": "tools/blastp_crawl/stage_bgc_queries.py",
+        "sha256": "4fd1c9652fea81de94e79d6256abc3efeae727d782a60b3de84341f394b70a3e"
       }
     },
     {
@@ -14409,9 +14437,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 10012,
+        "bytes": 10083,
         "path": "tools/build_thesis_vignettes.py",
-        "sha256": "4545500726a07ce0c36a276fec7c6734dabc24b47a73f12541bc7f774951e3a6"
+        "sha256": "fe230738f17218a9bbbf77c5b44a836bc0ee090258b51c68cb493aa4dc4b9cca"
       }
     },
     {
@@ -14563,9 +14591,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 5626,
+        "bytes": 8236,
         "path": "tools/caption_guard.py",
-        "sha256": "0995441be001854116125495b09bbb19fb815bb6b1ca17ebae6665d0806968c4"
+        "sha256": "f0ac86a60c9172d4588eb0cec28f6f752a2c541eea4fece6c18da5369eb25f45"
       }
     },
     {
@@ -14944,6 +14972,20 @@
         "bytes": 4982,
         "path": "tools/check_tygs_coverage.py",
         "sha256": "75a40b4e32584757946f5d09c6ed3fa462a75f389bb403a3f2f26bd1df129dc2"
+      }
+    },
+    {
+      "id": "tool:tools/checkm2_run.py",
+      "kind": "tool",
+      "lifecycle": "SOURCE_DISCOVERED_REVIEW_HOLD",
+      "owner_paths": [
+        "tools/checkm2_run.py"
+      ],
+      "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
+      "source": {
+        "bytes": 7690,
+        "path": "tools/checkm2_run.py",
+        "sha256": "60b84c86b78935e8d6d67067242179463f67b14a578081936404e9d473e5fff1"
       }
     },
     {
@@ -15927,6 +15969,20 @@
       }
     },
     {
+      "id": "tool:tools/figure_image_bindings.py",
+      "kind": "tool",
+      "lifecycle": "SOURCE_DISCOVERED_REVIEW_HOLD",
+      "owner_paths": [
+        "tools/figure_image_bindings.py"
+      ],
+      "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
+      "source": {
+        "bytes": 10363,
+        "path": "tools/figure_image_bindings.py",
+        "sha256": "ffe424f30aa062b0a3993327fe4184708162a17e6774b1bf668e0881be5c5a07"
+      }
+    },
+    {
       "id": "tool:tools/figure_methods.py",
       "kind": "tool",
       "lifecycle": "SOURCE_DISCOVERED_REVIEW_HOLD",
@@ -16061,9 +16117,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 61114,
+        "bytes": 62118,
         "path": "tools/gap_directed_rescue.py",
-        "sha256": "70259bb6db58d7f7c61896dcd25f6624727bc1c7bc43cac7d15a8953bc443d43"
+        "sha256": "9876d398382aa240a24be2edbc91f7765cd475a317b38f5c25a44c956aa1a2fb"
       }
     },
     {
@@ -16117,9 +16173,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 121064,
+        "bytes": 126026,
         "path": "tools/gap_rescue_locus_map.py",
-        "sha256": "91fdd81d0d4ff974bb5e3e8597afd672d67fae2086b6f55e22c62f7f8b99d239"
+        "sha256": "b57512a5bc6418e12350b24f21d5372c7e6b5bc4aa381eed796329603df5732f"
       }
     },
     {
@@ -16131,9 +16187,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 14881,
+        "bytes": 15503,
         "path": "tools/gap_rescue_panel_figure.py",
-        "sha256": "a0e3a88e134b9c26e9ea9383061e79fe7ad34aaaaf8a36cf548b3f0cbc4b308b"
+        "sha256": "996fcfe2e2a3a819815235e2974809b63b39c160c24e2cabdae65b3f5634dc0a"
       }
     },
     {
@@ -16145,9 +16201,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 4061,
+        "bytes": 3715,
         "path": "tools/gap_rescue_shared_protein.py",
-        "sha256": "11e94ea5d6c96c0aea189114e4edd4c8589dbd527af6c07f2c8469d45c66a2db"
+        "sha256": "42e0a4000db36e00e4d5a37dda8579cec1e1905042b3808b3485ee2b1124367c"
       }
     },
     {
@@ -16621,9 +16677,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 9765,
+        "bytes": 23518,
         "path": "tools/ingest_blastp_rollups.py",
-        "sha256": "c69c19575db97f2a8bec3551870bc5071a2a3c377e00bd76d7910141b93660ee"
+        "sha256": "629b977d92a55d0ffd0a6f7b03813fdddead8093eb9c7e87719bd5d77c0f260e"
       }
     },
     {
@@ -16705,9 +16761,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 46060,
+        "bytes": 47792,
         "path": "tools/intake_harness.py",
-        "sha256": "e3e19877b7aa25bfb7453ffc3d027fde2e28027b0b412e2f3563e16acfdea83d"
+        "sha256": "d7c3a37d67d65278865cbce24cf95ace1b757e48caa69b30260f1938b0d70a37"
       }
     },
     {
@@ -16789,9 +16845,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 16385,
+        "bytes": 16395,
         "path": "tools/lead_board.py",
-        "sha256": "d75cf7fb859e2d5918bbc8449a24e2044893edaf8210634a537fc66ac1b27852"
+        "sha256": "0fb7b11c0aa9f9794e6f2c9abd0de3743021924f7399993b5543e510e36f853d"
       }
     },
     {
@@ -16845,9 +16901,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 12194,
+        "bytes": 13213,
         "path": "tools/locus_figure_pages.py",
-        "sha256": "804abbef2361b1a475971261bc4acafe66f3a3cee7cb5f184114913c3612daf1"
+        "sha256": "ff8a820d72b3e876366ac51b941f2b51c0a7e78cf022bcc69654ee22fd421102"
       }
     },
     {
@@ -17433,9 +17489,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 6443,
+        "bytes": 15804,
         "path": "tools/patch_packet_preflight.py",
-        "sha256": "85f6682b8d4989d9c85b3ce361dca55a4c85d5f2c43204038b5c4fb203db860d"
+        "sha256": "e1c3d56d3a61351432413ba4679a085d352d4587652def56e39b4ee4d41491ea"
       }
     },
     {
@@ -18203,9 +18259,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 5228,
+        "bytes": 5251,
         "path": "tools/query_support_table.py",
-        "sha256": "a60512517e9a42664a4e373a99b8048fc598ea3f0b39b53a756df36c845cdf31"
+        "sha256": "ba672ed4f2ba6e224dea8bf8780b55f5f782b49051eb406c0b73a7024aaf6b1d"
       }
     },
     {
@@ -18427,9 +18483,9 @@
       ],
       "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
       "source": {
-        "bytes": 21977,
+        "bytes": 22495,
         "path": "tools/region_protein_by_genus.py",
-        "sha256": "f6cc05fb2f25b466282e17170336b5acf7f9c4d7e9eae993d1de852cb8e457a0"
+        "sha256": "ee582f700e410909b6b741646e4b7cc7f8e07d3bf4b1c218e3ab700c96d8fc33"
       }
     },
     {
@@ -19539,6 +19595,20 @@
       }
     },
     {
+      "id": "tool:tools/study_workflow_graph.py",
+      "kind": "tool",
+      "lifecycle": "SOURCE_DISCOVERED_REVIEW_HOLD",
+      "owner_paths": [
+        "tools/study_workflow_graph.py"
+      ],
+      "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
+      "source": {
+        "bytes": 19147,
+        "path": "tools/study_workflow_graph.py",
+        "sha256": "950c32654b06a176d34403e8a75026c68b7e8023d027664a2368722ac17ef71d"
+      }
+    },
+    {
       "id": "tool:tools/suite_count_census.py",
       "kind": "tool",
       "lifecycle": "SOURCE_DISCOVERED_REVIEW_HOLD",
@@ -19704,6 +19774,34 @@
         "bytes": 2231,
         "path": "tools/tests/test_441_intake_launches_via_bundle_pinned_runner.py",
         "sha256": "b58e38911024e0b9a58e1469ec4045b64eaa577c34cf45549e2624ad5561d8dd"
+      }
+    },
+    {
+      "id": "tool:tools/thesis_gene_counts.py",
+      "kind": "tool",
+      "lifecycle": "SOURCE_DISCOVERED_REVIEW_HOLD",
+      "owner_paths": [
+        "tools/thesis_gene_counts.py"
+      ],
+      "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
+      "source": {
+        "bytes": 7748,
+        "path": "tools/thesis_gene_counts.py",
+        "sha256": "75edeb791fed567958bc4831dc37c032721b36a8d93fbddd9a6392f951488606"
+      }
+    },
+    {
+      "id": "tool:tools/thesis_identity_check.py",
+      "kind": "tool",
+      "lifecycle": "SOURCE_DISCOVERED_REVIEW_HOLD",
+      "owner_paths": [
+        "tools/thesis_identity_check.py"
+      ],
+      "regeneration_rule": "Edit this source; regenerate tools and maintenance inventories. Discovery does not establish a supported entry point.",
+      "source": {
+        "bytes": 1968,
+        "path": "tools/thesis_identity_check.py",
+        "sha256": "9792bd34810f1bd90bd6b02b384cde61d0d600657a96f3394e69529a9f272021"
       }
     },
     {

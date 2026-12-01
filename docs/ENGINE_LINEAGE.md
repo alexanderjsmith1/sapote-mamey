@@ -2,6 +2,16 @@
 
 What changed in the Mamey engine at each version bump, and whether outputs stay comparable. Newest first. Each bump also has a CHANGELOG entry.
 
+## Engine 1.9.183 — first bundle: v9.7.467
+
+Some values that Mode B tables print change. RG-GMCI scores, ranks and thresholds, KnownClusterBlast values, the engine's novelty scores and lead tiers are unchanged, so scored fields stay poolable with 1.9.182. What differs:
+- Mode B gene-based ClusterBlast table: "median %id" is the true median. For an even number of per-gene hits, 1.9.182 printed the upper of the two middle values.
+- Mode B neighbourhood table: the median % identity is the true median, as above.
+- Mode B gene and channel tables: an unrecorded identity or positives value stays blank and is left out of the median, and the table gives the number of measured rows. 1.9.182 could print it as 0% or fold it into the median.
+- `mamey/diamond_align.py`: results carry `capped_queries`, a search can be given its own temporary folder, and a search is refused when that folder's disk has less than 5 GB free (`MAMEY_DIAMOND_MIN_FREE_GB`). Hits and columns are unchanged.
+
+Existing outputs are not rewritten.
+
 ## Engine 1.9.182 — first bundle: v9.7.466
 
 Validation is stricter, rejected outgroup rows are never selected, and one evidence file is byte-stable. RG-GMCI scores, ranks and thresholds, KnownClusterBlast values, the engine's novelty scores and lead tiers are unchanged, so scored fields stay poolable with 1.9.181. What differs:

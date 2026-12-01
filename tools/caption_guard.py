@@ -116,11 +116,56 @@ def scan_paths(paths, *, strict: bool = True) -> dict[str, list[tuple[str, str]]
 
 
 
+def lint_caption_style(text: str, *, max_words: int = 250, panel_count_limit: int = 2) -> list[dict]:
+    """Advisory editing hints, separate from the existing governance refusal.
+
+    Hard wraps and long captions can be intentional. These hints neither edit text nor
+    verify its numerical claims. Thresholds are explicit, configurable review defaults.
+    """
+    if max_words < 1 or panel_count_limit < 0:
+        raise ValueError('style thresholds must be nonnegative, with max_words at least one')
+    findings = []
+    words = len(re.findall(r'\S+', ' '.join(flatten_md(text))))
+    if words > max_words:
+        findings.append({'code': 'CAPTION_LONG', 'words': words, 'limit': max_words})
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if re.match(r'^[-*]\s+\S', stripped):
+            findings.append({'code': 'CAPTION_TYPED_LIST', 'line': index + 1})
+        if index + 1 < len(lines):
+            following = lines[index+1].strip()
+            if (stripped and following and not re.match(r'^[#|>*-]', stripped)
+                    and not re.match(r'^[#|>*-]|^\d+[.)]\s', following)
+                    and not re.search(r'[.!?:;][\)\]"\u201d]*$', stripped)
+                    and re.match(r'^[a-z]', following)):
+                findings.append({'code': 'CAPTION_MID_SENTENCE_WRAP', 'line': index + 1})
+    panels = list(re.finditer(r'(?:\([a-z]\)|\bpanel\s+[a-z]\b)[^.;\n]{0,120}?\bn\s*=\s*\d+', text, re.I))
+    if len(panels) > panel_count_limit:
+        findings.append({'code': 'CAPTION_REPEATED_PANEL_COUNTS', 'panel_counts': len(panels),
+                         'limit': panel_count_limit})
+    return findings
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("captions", type=Path, nargs="+")
+    parser.add_argument('--lint-style', action='store_true', help='emit advisory style hints; does not change governance exit status')
+    parser.add_argument('--style-max-words', type=int, default=250)
+    parser.add_argument('--style-panel-count-limit', type=int, default=2)
     args = parser.parse_args(argv)
+    if args.style_max_words < 1 or args.style_panel_count_limit < 0:
+        parser.error('invalid style thresholds')
     findings = scan_paths((path.absolute() for path in args.captions), strict=False)
+    if args.lint_style:
+        for path in args.captions:
+            try:
+                text = path.read_text(encoding='utf-8')
+            except (OSError, UnicodeError):
+                continue  # scan_paths already reports these as unreadable, never clean
+            for hint in lint_caption_style(text, max_words=args.style_max_words,
+                                           panel_count_limit=args.style_panel_count_limit):
+                sys.stderr.write(f'CAPTION_STYLE_ADVISORY: {path}: {hint}\n')
     for path, hits in findings.items():
         if path == "__unreadable__":
             for unreadable, message in hits:

@@ -26,7 +26,7 @@ def test_leader_rule_covers_strong_and_nonzero_only():
     r = (ROOT / "tools" / "bioassay_a04.R").read_text()
     # Leader modes: "strong" and "nonzero", plus "either" where card 472 adds it. A knob may be wrapped by a multiplier
     # (card 465: BIOASSAY_REPEL_PAD; text-size scaling *TPT/8), so the rule is found anywhere in the knob's expression.
-    modes = r'c\("strong",(?:"either",)?"nonzero"\)'
+    modes = r'c\("strong",(?:"either",)?"nonzero"(?:,"uncrowded")?\)'
     assert re.search(r'segment\.colour=if\(lab_mode %in% ' + modes + r'\)"#6B7483" else NA', r)
     for knob in ("box.padding", "point.padding", "force", "max.iter"):
         assert re.search(re.escape(knob) + r'=.{0,90}?if\(lab_mode %in% ' + modes + r'\)', r), knob

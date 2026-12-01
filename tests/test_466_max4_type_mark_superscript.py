@@ -69,6 +69,17 @@ def _render(tmp_path, stem, *extra, labels=None):
     return tmp_path / f"{stem}.pdf"
 
 
+# The 8 pt floor with the same slack as tools/_min_text_check.check(): some PDF writers report an 8 pt run as 7.999.
+FLOOR = 8.0 - 0.05
+
+
+def _marks(sizes):
+    """Count drawn type marks: a capital T standing alone as a word. PDF writers differ in how they split text into
+    runs (the T can share a run with the strain before it or the accession after it), so count tokens, not runs."""
+    import re
+    return len(re.findall(r"(?<![A-Za-z])T(?![A-Za-z])", " ".join(t for _, t in sizes)))
+
+
 def _sizes(pdf):
     from tools import _min_text_check as mtc
     return mtc.text_sizes(pdf)
@@ -81,8 +92,8 @@ def test_default_keeps_the_bracket_and_superscript_draws_a_full_size_t(tmp_path)
     sup = _sizes(_render(tmp_path, "superscript", "--set", "TYPE_MARK=superscript"))
     text = " ".join(t for _, t in sup)
     assert "[Type]" not in text and "Type" not in text
-    assert sum(1 for _, t in sup if t.strip() == "T") >= 3          # one T for each of the three [Type] labels
-    assert min(s for s, _ in sup) >= 8.0 - 1e-6                     # the T is not shrunk below the floor
+    assert _marks(sup) >= 3                                         # one T for each of the three [Type] labels
+    assert min(s for s, _ in sup) >= FLOOR                          # the T is not shrunk below the floor
 
 
 @pytest.mark.skipif(not _r_has("ape", "ggtree", "ggplot2", "patchwork", "phangorn"), reason="R tree packages not installed")
@@ -90,7 +101,7 @@ def test_unicode_mode_draws_the_t_glyph_inside_the_line(tmp_path):
     sizes = _sizes(_render(tmp_path, "unicode", "--set", "TYPE_MARK=unicode"))
     text = " ".join(t for _, t in sizes)
     assert "[Type]" not in text and text.count("\u1d40") == 3
-    assert min(s for s, _ in sizes) >= 8.0 - 1e-6
+    assert min(s for s, _ in sizes) >= FLOOR
 
 
 # A type tip with no strain designation: [Type] opens the text after the italic name (Ch2 SI Fig. S7,
@@ -106,10 +117,10 @@ def test_type_tip_without_a_strain_designation(tmp_path, mode):
     sizes = _sizes(_render(tmp_path, f"nostrain_{mode}", "--set", f"TYPE_MARK={mode}", labels=NO_STRAIN))
     text = " ".join(t for _, t in sizes)
     assert "[Type]" not in text and "Type" not in text
-    marks = text.count("ᵀ") if mode == "unicode" else sum(1 for _, t in sizes if t.strip() == "T")
+    marks = text.count("ᵀ") if mode == "unicode" else _marks(sizes)
     assert marks >= 3                                                # R1 and R4 (no strain) and R3 (strain)
     assert "GCF_000000001.1" in text                                 # the accession after the mark is kept
-    assert min(s for s, _ in sizes) >= 8.0 - 1e-6
+    assert min(s for s, _ in sizes) >= FLOOR
 
 
 def test_unknown_value_is_refused(tmp_path):

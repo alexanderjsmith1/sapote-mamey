@@ -53,6 +53,7 @@ Use a fresh destination: `mkdir` refuses an existing folder. If copying fails, s
 | Tidy tables for ggplot or matplotlib | `python tools/export_figure_ready.py <master.xlsx> <new-folder>` | Master workbook; see below |
 | Gene BLASTp similarity | `python tools/blastp_identity_figures.py --help` | Per-gene results and a genome table |
 | HPLC trace panels | `python tools/hplc_trace_panels.py --help` | Detector arrays; one material per figure |
+| A study-design chart: one row of stages (W01), or steps that branch and one result image such as a locus map (W02) | `python tools/study_workflow_figure.py --help` or `python tools/study_workflow_graph.py --help` | A stage table (W01); node and edge tables, and for a locus panel a gap-rescue map folder (W02) |
 | Novel-and-active tile table | `python tools/novel_and_active_figure.py --help` | Table; `--material` is `crude_extract`, `fraction` or `side_by_side` |
 | dDDH against the closest type strain | `python tools/taxonomy_T05_figures.py --cohort <tsv> --data <tsv> --out reviews/EXAMPLE/T05_ddh` | Two TSVs; `--out` is a file stem without a suffix; `--help` lists columns |
 | Tree with at most four references per isolate | `python tools/max4_tree_figure.py --help` | Finished IQ-TREE run with a `.contree` |
@@ -188,6 +189,17 @@ reported N50, loss, class counts and table keys before writing any of the plots.
 
 ## Check the images
 
+For gap-rescue map handoff, keep `map_ribbons.json` beside the image: it records
+the ribbons actually drawn, their solid/dashed states and the reference-gene/protein
+assignments. It is a drawing record, not an additional gene count or evidence of
+a product. Use `gene_table_counts.tsv` for the saved reference-gene partition.
+
+W02's `--panel-map` reads `crop_boxes_px` from the map's `map_layout.json`. An
+older map without these boxes needs a native redraw, not guessed crop coordinates.
+Retain the panel scale and printed text size from `RUN_INFO.json`. An explicit
+`--allow-small-panel-text` override does not establish a passing minimum-text
+check. Keep source paths and hashes with the final pages.
+
 Before drawing, read [figure style](FIGURE_STYLE.md). To package a finished figure with its caption
 band and `_CAPTION.md` sidecar, run `python tools/caption_band.py <plot.png> <caption.md> --outdir <dir>`
 (see [tools/caption_band.py](../tools/caption_band.py) and house rule 2).
@@ -215,6 +227,16 @@ text without making it a failing gate. The checker reports totals and writes
 - 2 means invalid arguments, a report or completed-packet refusal, an error finding
   without `--warn-only`, or required text it could not check. `--warn-only` leaves
   the required-text and admission gates in effect.
+
+For a locus figure made by `tools/locus_figure_pages.py`, check its pages with the manifest the tool writes:
+
+```bash
+python tools/figure_render_qc.py --manifest <out>/<prefix>_QC_MANIFEST.tsv --print-width-in 6.5
+```
+
+The manifest lists the page PNGs only. A figure of several pages has a PDF beside each page, so the text size is
+measured on every page. The maps in `<out>/panels/` are intermediates: each is narrower than the page and placed at
+native size, so checked at the page width it reads below 300 dpi.
 
 Without `--print-width-in`, effective DPI and minimum text size read `NOT_CHECKED`. The default
 minimum is 8 pt (`--min-text-pt`). The size check uses the visible PDF page width or the resolved
@@ -261,4 +283,4 @@ the chosen outputs, use [review decisions](FIGURE_OWNER_REVIEW_WORKFLOW.md). Wri
 <a id="dddh-with-the-closest-type-strain"></a>
 <a id="numeric-completeness-for-the-reference-plot-set"></a>
 
-Sapote–Mamey v9.7.466 · Mamey engine 1.9.182
+Sapote–Mamey v9.7.467 · Mamey engine 1.9.183

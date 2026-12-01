@@ -16,7 +16,7 @@ Usage: python tools/lead_board.py --workbook <wb.xlsx> [--banked-dir cohort] [--
 import os as _os, sys as _sys  # v9.7.407: resolve the tools-local emitter from any cwd
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from _console import emit  # noqa: E402
-import argparse, json, os, csv
+import argparse, json, os, csv, statistics
 try:  # v9.7.410 CSV formula-cell guard (CLAUDE_v9.7.410_tools_csv_writer_coverage)
     from mamey.csv_safety import SafeDictWriter as _SafeDictWriter, SafeWriter as _SafeWriter
 except ImportError:  # bare-script run: bundle root is one level up
@@ -198,7 +198,7 @@ def main():
     sizes={s:len(v) for s,v in boards.items()}
     nrescue=sum(1 for v in boards.values() for L in v if 'RESCUE_FIRST' in L['flag'])
     if sizes:
-        emit(f"Lead boards built for {len(boards)} strains; board sizes {min(sizes.values())}–{max(sizes.values())}, median {sorted(sizes.values())[len(sizes)//2]}; RESCUE_FIRST fragment leads: {nrescue}")
+        emit(f"Lead boards built for {len(boards)} strains; board sizes {min(sizes.values())}–{max(sizes.values())}, median {statistics.median(sizes.values()):g}; RESCUE_FIRST fragment leads: {nrescue}")
     else:
         # v9.7.141: fail-closed deliverable/workbook dry-runs exposed a valid edge case:
         # a tiny or housekeeping-only cohort can have zero BGCs that qualify for the

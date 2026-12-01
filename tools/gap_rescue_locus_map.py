@@ -381,6 +381,83 @@ def cluster_genes(ref: list[dict]) -> set[int]:
     return {k for k in keep if not MOBILE.search(ref[k].get("product") or "")}
 
 
+def saved_crop_boxes(fig, ax, res, dpi=300) -> dict:
+    """Pixel boxes [x0, x1, y0, y1] (origin top left) of the map's parts in the PNG that savefig(bbox_inches="tight")
+    writes at `dpi`, for a figure that shows one part of the map without redrawing it:
+      isolate_row   the isolate genes, their GECCO strip and their gene labels, from the arrow tops down to the lowest
+                    gene label; across the plotted genes only (the row label and contig captions are outside it)
+      colour_bar    the protein-identity colour bar with its label and ticks (full maps only)
+      class_legend  the class legend; class_legend_body is the same box below the legend title (full maps only)
+      scale_bar     the 5 kb bar and its label
+    Measured with the renderer and the same tight box and padding savefig uses, so a crop matches the saved image."""
+    import matplotlib.pyplot as plt
+    screen_dpi = fig.dpi
+    fig.set_dpi(dpi)   # lay the text out at the save resolution, as savefig does, so the boxes match the saved pixels
+    try:
+        fig.canvas.draw()
+        rend = fig.canvas.get_renderer()
+        return _crop_boxes(fig, ax, res, rend, dpi, plt)
+    finally:
+        fig.set_dpi(screen_dpi)
+        fig.canvas.draw()
+
+
+def _crop_boxes(fig, ax, res, rend, dpi, plt) -> dict:
+    bb = fig.get_tightbbox(rend).padded(float(plt.rcParams["savefig.pad_inches"]))
+    H_px = int(bb.height * dpi); W_px = int(bb.width * dpi)   # savefig truncates, so a box never passes the edge
+
+    def px(ext, pad=2, pad_top=None):   # a display-space box -> [x0, x1, y0, y1] in saved pixels, clipped to the image
+        x0 = (ext.x0 / fig.dpi - bb.x0) * dpi; x1 = (ext.x1 / fig.dpi - bb.x0) * dpi
+        y0 = (bb.y1 - ext.y1 / fig.dpi) * dpi; y1 = (bb.y1 - ext.y0 / fig.dpi) * dpi
+        top = pad if pad_top is None else pad_top
+        y_top = int(y0) - top if top > 0 else int(y0 + 0.999) - top   # pad_top <= 0: start at or inside the box top
+        return [max(0, int(x0) - pad), min(W_px, int(x1 + 0.999) + pad), max(0, y_top), min(H_px, int(y1 + 0.999) + pad)]
+
+    from matplotlib.transforms import Bbox
+    out = {"image_px": [W_px, H_px]}
+    if res.get("isolate_rows"):
+        top, bottom, xmin, xmax = res["isolate_rows"]
+        (dx0, dy0), (dx1, dy1) = ax.transData.transform([(xmin, bottom), (xmax, top)])
+        # the box starts one pixel inside the arrow tops: the ribbons end on that line, and none of them is kept
+        out["isolate_row"] = px(Bbox([[dx0, dy0], [dx1, dy1]]), pad_top=-1)
+    if res.get("cax") is not None:
+        out["colour_bar"] = px(res["cax"].get_tightbbox(rend))
+    leg = ax.get_legend()
+    if leg is not None:
+        lb = leg.get_window_extent(rend)
+        out["class_legend"] = px(lb)
+        title = leg.get_title()
+        if title.get_text():
+            tb = title.get_window_extent(rend)
+            # the body starts a few pixels under the title box, so no descender of the title is kept
+            out["class_legend_body"] = px(Bbox([[lb.x0, lb.y0], [lb.x1, min(lb.y1, tb.y0) - 4 * fig.dpi / dpi]]), pad_top=0)
+    if res.get("scale_bar"):
+        line, text = res["scale_bar"]
+        out["scale_bar"] = px(Bbox.union([line.get_window_extent(rend), text.get_window_extent(rend)]))
+    return out
+
+
+def ribbon_record(drawn, ref, prots) -> list[dict]:
+    """One row per ribbon the map draws, in drawing order: the reference gene (its map label), the isolate protein
+    (locus tag and contig), the identity, and whether the ribbon is the protein's solid band or a dashed band
+    (ruling 813: a further reference gene on a protein that already has a stronger ribbon). The same best-of rule as the
+    drawing loop decides solid or dashed, so the record and the image cannot disagree."""
+    best_of = {}
+    for k, pid, ident in drawn:
+        if pid not in best_of or ident > best_of[pid][1]:
+            best_of[pid] = (k, ident)
+    return [{"reference_gene": short(ref[k]), "reference_index": int(k), "protein": prots[pid].get("tag", str(pid)),
+             "contig": prots[pid].get("contig", ""), "identity_pct": round(float(ident), 2),
+             "band": "solid" if best_of[pid][0] == k else "dashed"} for k, pid, ident in drawn]
+
+
+def ribbon_summary(ribbons: list[dict]) -> dict:
+    """Counts for a map's ribbon record: ribbons drawn, solid, dashed, and isolate proteins with a ribbon."""
+    return {"ribbons": len(ribbons), "solid": sum(r["band"] == "solid" for r in ribbons),
+            "dashed": sum(r["band"] == "dashed" for r in ribbons),
+            "proteins_with_ribbon": len({r["protein"] for r in ribbons})}
+
+
 def short(g: dict) -> str:
     """A gene's label: its name with a capital (ValC), else the accession the gene table prints for it, with a
     short product in brackets. The table's Reference gene column prints the accession, so a map that showed only
@@ -1782,7 +1859,7 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
         fig.set_size_inches(fig_w, MAP_HEIGHT_IN * (y1 - y0) / 7.3)  # grow the page, never squeeze the text
         if not key:   # a panel without its own key: the figure prints one shared colour bar and class legend
             res = {"dashed_links": extra_drawn, "footnote": footnote, "note_pos": note_pos, "named_here": named_here, "omitted": omitted,
-                   "rows_y": (Y_V, Y_A), "cax": None, "gecco_drawn": gecco_drawn, "ref_gecco_drawn": ref_gecco_drawn, "scale_bar_moved_up": moved_up}
+                   "rows_y": (Y_V, Y_A), "cax": None, "gecco_drawn": gecco_drawn, "ref_gecco_drawn": ref_gecco_drawn, "scale_bar_moved_up": moved_up, "isolate_rows": (Y_A + H / 2, min(lows + [Y_A - H / 2]), xmin, xmax), "scale_bar": (sb_line, sb_text)}
             return fig, ax, rend, res
         if W is None:
             cax = ax.inset_axes([xmin + 0.1, ybar - 0.07, 0.2 * (xmax - xmin), 0.14], transform=ax.transData)
@@ -1807,7 +1884,7 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
             elif handles:
                 y0 = place_class_legend(fig, ax, rend, cax, handles, xmin, xmax, ybar, y0, y1, fig_w, per_in, fs)
         res = {"dashed_links": extra_drawn, "footnote": footnote, "note_pos": note_pos, "named_here": named_here, "omitted": omitted,
-               "rows_y": (Y_V, Y_A), "cax": cax, "gecco_drawn": gecco_drawn, "ref_gecco_drawn": ref_gecco_drawn, "scale_bar_moved_up": moved_up}
+               "rows_y": (Y_V, Y_A), "cax": cax, "gecco_drawn": gecco_drawn, "ref_gecco_drawn": ref_gecco_drawn, "scale_bar_moved_up": moved_up, "isolate_rows": (Y_A + H / 2, min(lows + [Y_A - H / 2]), xmin, xmax), "scale_bar": (sb_line, sb_text)}
         return fig, ax, rend, res
 
     if W is None:
@@ -1881,6 +1958,7 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
             plt.close(fig)
             raise ValueError(f"GAP_RESCUE_MAP_TEXT_OVERLAP: {len(res['overlaps'])} touching text pair(s) at {W} in; "
                              f"first: {res['overlaps'][:3]}")
+    crop_boxes = saved_crop_boxes(fig, ax, res, dpi=300)
     fig.savefig(out_png, dpi=300, bbox_inches="tight", facecolor="white",
                 metadata=savefig_metadata(out_png, "gap_rescue_locus_map"))
     if out_pdf:
@@ -1890,11 +1968,12 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
         pdf_pages.savefig(fig, bbox_inches="tight", facecolor="white")
     plt.close(fig)
     named_here = res["named_here"]
+    ribbons = ribbon_record(drawn, ref, prots)
     out = {"contigs_drawn": list(dict.fromkeys(s["contig"] for s in seg)), "not_drawn": not_drawn, "link_drawn": link,
            "segments": [{"contig": s["contig"], "lo": s["lo"], "hi": s["hi"], "part": s.get("part", 1),
                          "parts": s.get("parts", 1), "flip": s["flip"], "caption": s.get("caption", "")} for s in seg],
            "split_gaps": sorted(pair_of), "split_layout_override": face_split_gene,
-           "split_genes_without_own_gap_marker": unaligned_splits, "footnote": res["footnote"], "dashed_links": res["dashed_links"], "shared_notes": res["note_pos"],
+           "split_genes_without_own_gap_marker": unaligned_splits, "footnote": res["footnote"], "dashed_links": res["dashed_links"], "shared_notes": res["note_pos"], "ribbons": ribbons, "crop_boxes_px": crop_boxes,
            "flipped": {s["contig"]: s["flip"] for s in seg},
            "anchor": short(ref[anc[0]]) if anc else "", "anchor_contig": prots[anc[1]]["contig"] if anc else "",
            "blastp_named": sorted(prots[p]["tag"] for p in named_here),

@@ -45,6 +45,7 @@ import json
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import time
@@ -149,7 +150,8 @@ def ru_maxrss_to_mb(value, platform=None):
 
 PEAK_METHOD_NOTE = {
     True: ("psutil: RSS of the engine child and its descendants, sampled while it runs. "
-           "Sampling can miss a short peak."),
+           "Sampling can miss a short peak. An unavailable sample leaves peak memory unrecorded; "
+           "it is not a measured zero."),
     False: ("ru_maxrss (psutil not installed): the largest resident size of any finished child "
             "of this harness so far, not of this input alone. A later input can repeat an "
             "earlier, larger value."),
@@ -168,7 +170,8 @@ def run_monitored(cmd, timeout=None, **kw):
         raise ValueError("timeout must be finite and positive")
     t0 = time.perf_counter()
     deadline = None if timeout is None else t0 + timeout
-    peak = 0
+    peak = None
+    monitor_problem = None
     with tempfile.TemporaryFile(mode="w+b") as output:
         p = subprocess.Popen(cmd, stdout=output, stderr=subprocess.STDOUT, text=True, **kw)
         try:
@@ -183,14 +186,24 @@ def run_monitored(cmd, timeout=None, **kw):
                             for child in pp.children(recursive=True):
                                 try:
                                     rss += child.memory_info().rss
-                                except psutil.Error:
-                                    continue
-                            peak = max(peak, rss)
-                        except psutil.Error:
+                                except psutil.Error as exc:
+                                    if isinstance(exc, getattr(psutil, 'NoSuchProcess', ())):
+                                        continue  # the child exited between enumeration and sampling
+                                    raise
+                            peak = rss if peak is None else max(peak, rss)
+                        except (psutil.Error, PermissionError) as exc:
+                            if not isinstance(exc, getattr(psutil, 'NoSuchProcess', ())):
+                                peak = None
+                                monitor_problem = type(exc).__name__
                             break
                         time.sleep(0.03)
-                except psutil.Error:
-                    peak = 0
+                except (psutil.Error, PermissionError) as exc:
+                    peak = None
+                    monitor_problem = type(exc).__name__
+            if monitor_problem:
+                import sys as _monitor_sys
+                _monitor_sys.stderr.write(f'[intake] memory sampling unavailable ({monitor_problem}); '
+                                          'peak not recorded; waiting for the engine exit status\n')
             remaining = None if deadline is None else max(0, deadline-time.perf_counter())
             p.wait(timeout=remaining)
         except BaseException as exc:
@@ -218,7 +231,7 @@ def run_monitored(cmd, timeout=None, **kw):
         output.seek(0)
         out = output.read().decode(p.encoding, errors=p.errors or "strict").replace("\r\n", "\n").replace("\r", "\n")
     if _HAVE_PSUTIL:
-        peak_mb = peak / 1e6
+        peak_mb = None if peak is None else peak / 1e6
     else:
         # Self-contained (tests load this function alone): macOS reports ru_maxrss
         # in bytes, Linux and the others in KiB. Same rule as ru_maxrss_to_mb().
@@ -226,7 +239,7 @@ def run_monitored(cmd, timeout=None, **kw):
         import sys as _platform_sys
         _maxrss = float(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
         peak_mb = (_maxrss if _platform_sys.platform == "darwin" else _maxrss * 1024.0) / 1e6
-    return p.returncode, round(time.perf_counter()-t0, 3), round(peak_mb, 1), out
+    return p.returncode, round(time.perf_counter()-t0, 3), None if peak_mb is None else round(peak_mb, 1), out
 
 
 def _run_monitored_input(cmd, *, env, timeout=None):
@@ -820,9 +833,11 @@ def _batch_exit_status(met_rows):
 
 
 def _write_report(path, label, reg, met, smoke):
+    from mamey.missing_values import optional_float
     ok = [m for m in met if m["status"] == "OK"]
     walls = [m["engine_wall_s"] for m in ok]
-    mems = [m["engine_peak_mb"] for m in ok]
+    mems = [m['engine_peak_mb'] for m in ok
+            if (value := optional_float(m.get('engine_peak_mb'))) is not None and value >= 0]
     with atomic_open(path, "w") as f:  # v9.7.116: atomic
 
         try:
@@ -840,18 +855,25 @@ def _write_report(path, label, reg, met, smoke):
         # for a genuine rc == 0 run. Does not change what --smoke-bench actually runs (that
         # --mode smoke is retired is a separate, tool-owner design question).
         if smoke and smoke.get("rc", 0) == 0:
-            f.write(f"| smoke 2.887 s | smoke {smoke['wall_s']} s / {smoke['peak_mb']} MB |\n")
+            smoke_peak = optional_float(smoke.get('peak_mb'))
+            peak_text = f"{smoke['peak_mb']} MB" if smoke_peak is not None and smoke_peak >= 0 else 'peak not recorded'
+            f.write(f"| smoke 2.887 s | smoke {smoke['wall_s']} s / {peak_text} |\n")
         elif smoke:
             f.write(f"| smoke 2.887 s | FAILED (rc={smoke.get('rc')}) — not a valid benchmark "
                     f"datapoint |\n")
         else:
             f.write("| smoke 2.887 s | (not benchmarked this batch) |\n")
+        peak_summary = f'max {max(mems, key=float)} MB peak' if mems else 'peak memory not recorded'
         f.write("| pilot 44 s, 502 MB peak | "
-                + (f"std median {sorted(walls)[len(walls)//2]} s, max {max(mems)} MB peak |\n" if ok else "— |\n"))
+                + (f"std median {round(statistics.median(walls), 3)} s, {peak_summary} |\n" if ok else "— |\n"))
+        if ok and len(mems) != len(ok):
+            f.write(f'\nPeak memory recorded for {len(mems)} of {len(ok)} successful inputs.\n')
         f.write("\n| Strain | status | engine wall (s) | peak (MB) | rescue (s) | regions |\n|---|---|---|---|---|---|\n")
         for m in met:
+            recorded_peak = optional_float(m.get('engine_peak_mb'))
+            peak_cell = m.get('engine_peak_mb', '') if recorded_peak is not None and recorded_peak >= 0 else ''
             f.write(f"| {m['strain']} | {m['status']} | {m.get('engine_wall_s','')} | "
-                    f"{m.get('engine_peak_mb','')} | {m.get('rescue_wall_s','')} | {m.get('n_regions','')} |\n")
+                    f"{peak_cell} | {m.get('rescue_wall_s','')} | {m.get('n_regions','')} |\n")
         f.write("\n## Registry rows added\n\n| Strain | Organism | Assembly | raw | cores | HIGH | IDC-split |\n")
         f.write("|---|---|---|---|---|---|---|\n")
         for r in reg:

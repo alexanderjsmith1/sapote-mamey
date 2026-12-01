@@ -19,7 +19,7 @@ PAPER = (ROOT / "mamey" / "bioassay_paper.py").read_text()
 def test_genus_mode_is_selected_by_the_cli_option():
     assert 'identical(cfg$point_labels, "genus")' in SRC
     assert "genus = ifelse(d$genus!=\"Unassigned\" & d$x>=12 & d$y>=12" in SRC   # only interior points are repelled
-    assert "nonzero, none or genus" in SRC
+    assert "nonzero, none, genus or uncrowded" in SRC
 
 
 def test_edge_labels_are_not_repelled_and_leaders_go_under_the_points():
@@ -35,7 +35,7 @@ def test_genus_mode_repel_is_iteration_bound():
 
 def test_caption_names_the_genus_labels():
     assert "'genus': ' Labelled points: every isolate with a 16S genus." in PAPER
-    assert "'genus' if a.point_labels == 'genus' else profile.get('a04_point_labels')" in PAPER
+    assert "a.point_labels if a.point_labels in ('genus', 'uncrowded') else profile.get('a04_point_labels')" in PAPER
 
 
 def _slot_block():

@@ -149,10 +149,12 @@ def status_gap() -> float:
 # 4.1 min or less, median 2.1 min; the rest still waiting after 10 min to 2 h). Polling the slow ones every minute and then
 # every 5 minutes spent most of a lane's requests on searches that were not going to finish. A ClusteredNR lane now makes its
 # first check CLNR_FIRST seconds after submission and, once a search is older than CLNR_QUIET_AFTER seconds, checks it only
-# every CLNR_QUIET_GAP seconds. Other databases are unchanged.
+# every CLNR_QUIET_GAP seconds (default 6 h: measured 25 Nov, 15 lanes, 118 of 126 waiting searches were over 6 h old and
+# hourly checks of them were about 120 of 216 requests an hour; at 6 h the fleet ran at 93 an hour with the same 30
+# submissions an hour). Other databases are unchanged.
 CLNR_FIRST = float(os.environ.get("RID_CLNR_FIRST_CHECK", "150"))
 CLNR_QUIET_AFTER = float(os.environ.get("RID_CLNR_QUIET_AFTER", "300"))
-CLNR_QUIET_GAP = float(os.environ.get("RID_CLNR_QUIET_GAP", "3600"))
+CLNR_QUIET_GAP = float(os.environ.get("RID_CLNR_QUIET_GAP", "21600"))
 
 
 def clnr_hold(age_s: float, last_poll: float) -> bool:
@@ -214,7 +216,8 @@ def unsearchable_reason(fasta_text: str, min_aa: int, max_aa: int, max_one_resid
     if len(recs) != 1: return ""
     seq = recs[0][1].upper().rstrip("*")
     if not seq: return "empty sequence"
-    if max_aa and len(seq) >= max_aa: return f">={max_aa}aa ({len(seq)} aa); run manually"
+    if max_aa and len(seq) >= max_aa:
+        return f">={max_aa}aa ({len(seq)} aa); rerun the lane with --max-aa above {len(seq)} to send it"
     if len(seq) < min_aa: return f"<{min_aa}aa ({len(seq)} aa)"
     top = max(seq.count(c) for c in set(seq)) / len(seq)
     if top > max_one_residue: return f"low complexity ({top:.0%} one residue)"
@@ -488,6 +491,22 @@ def gene_of(defline: str) -> str:
 # `<strain>|<BGC>|...`, so read it there and fall back to the path when it doesn't match.
 R_SB = re.compile(r"^((?:AS|AJS|SID)-?\d+)\|(BGC\d+)\|")
 
+def bgc_prefixed_lines(lines) -> bool:
+    """Apply the existing first-defline rule to a file stream or consumed buffer."""
+    for line in lines:
+        if line.startswith(">"):
+            return bool(R_SB.match(line[1:].strip()))
+    return False
+
+
+def bgc_prefixed(faa: Path) -> bool:
+    """True when the query file's first defline starts ``<strain>|<BGC>|``, the prefix results are filed by."""
+    try:
+        with faa.open(errors="replace") as fh:
+            return bgc_prefixed_lines(fh)
+    except OSError:
+        return False
+
 def strain_bgc_of(defline: str, strain: str, bgc: str) -> tuple:
     m = R_SB.match(defline.lstrip(">").strip())
     return (m.group(1), m.group(2)) if m else (strain, bgc)
@@ -660,14 +679,35 @@ def save_ledger(led: dict):
     _atomic_bytes(LEDGER, stream.getvalue().encode())
 
 
+# Queue order (all_query_files):
+#   RID_STRAIN_DIRS   regular expression for the strain folders a lane queues (default: the cohort ID forms below).
+#                     A lane of public genomes, for example, can name its own folder pattern.
+#   RID_ORDER         "strain" (default): finish one strain before the next, in RID_PRIORITY order, then largest
+#                     first; "interleave": take one file from each strain in turn, so every strain gains results
+#                     each round.
+# Within a strain, file paths sort by their numbers as numbers (natural order), so 2_x.faa comes before 10_x.faa.
+STRAIN_DIRS = re.compile(os.environ.get("RID_STRAIN_DIRS", r"^(AS|SID)-?\d"))
+QUEUE_ORDER = os.environ.get("RID_ORDER", "strain").strip().lower()
+if QUEUE_ORDER not in ("strain", "interleave"):
+    raise SystemExit(f"RID_ORDER must be 'strain' or 'interleave', got {QUEUE_ORDER!r}")
+
+
+def _natural_key(path: Path):
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.split(r"(\d+)", str(path))]
+
+
 def all_query_files() -> list[Path]:
     strains = sorted([p.name for p in QUERIES.iterdir()
-                      if p.is_dir() and re.match(r"^(AS|SID)-?\d", p.name)])
-    counts = {s: sum(1 for _ in (QUERIES / s).rglob("*.faa")) for s in strains}
+                      if p.is_dir() and STRAIN_DIRS.match(p.name)])
+    per = {s: sorted((QUERIES / s).rglob("*.faa"), key=_natural_key) for s in strains}
     order = [s for s in FLAGSHIP if s in strains] + \
-            sorted([s for s in strains if s not in FLAGSHIP], key=lambda s: counts[s], reverse=True)
+            sorted([s for s in strains if s not in FLAGSHIP], key=lambda s: len(per[s]), reverse=True)
     files = []
-    for s in order: files.extend(sorted((QUERIES / s).rglob("*.faa")))
+    if QUEUE_ORDER == "interleave":
+        for i in range(max((len(per[s]) for s in order), default=0)):
+            files.extend(per[s][i] for s in order if i < len(per[s]))
+    else:
+        for s in order: files.extend(per[s])
     # PRIORITY TIERS (stable partition — flagship/count ordering preserved within each tier):
     #   pri0 = the owner's curated Mode-B card set (PRIORITY_BLASTP_nr.fasta, 2026-07-31). These gate
     #          Mode-B card authoring + his analysis, so they run FIRST, ahead of everything.
@@ -688,6 +728,26 @@ def all_query_files() -> list[Path]:
     return sorted(files, key=lambda f: (tier(f), files.index(f)))
 
 def relkey(faa: Path) -> str: return str(faa.relative_to(QUERIES))
+
+
+_LENGTH_PARK = re.compile(r"^not submitted: >=\d+aa \((\d+) aa\)")
+
+
+def length_park_lifted(row: dict, max_aa: int) -> bool:
+    """A row parked only for its length goes back in the queue once this run's --max-aa admits that length."""
+    if row.get("status") != "submit_failed_parked":
+        return False
+    m = _LENGTH_PARK.match(row.get("note") or "")
+    return bool(m) and (not max_aa or int(m.group(1)) < max_aa)
+
+
+PREFIX_PARK_NOTE = "not submitted: no <strain>|<BGC>| first-defline prefix in the buffer"
+
+
+def prefix_park_lifted(row: dict, faa: Path) -> bool:
+    """A row parked only for a missing <strain>|<BGC>| prefix goes back in the queue once its file has the prefix."""
+    return (row.get("status") == "submit_failed_parked" and (row.get("note") or "") == PREFIX_PARK_NOTE
+            and bgc_prefixed(faa))
 
 
 def requeue_unknown(led: dict, key: str, faa: Path, todo: list, requeued: set) -> bool:
@@ -846,7 +906,22 @@ def _run_lane(args):
                 f"Fix the staging, or pass --allow-mixed-tree.")
             return 2
     todo = [f for f in files
-            if led.get(relkey(f), {}).get("status") not in ("fetched", "submitted", "submit_failed_parked", "unsure", "retrieval_unverified", "query_unbound")]
+            if led.get(relkey(f), {}).get("status") not in ("fetched", "submitted", "submit_failed_parked", "unsure", "retrieval_unverified", "query_unbound")
+            or length_park_lifted(led.get(relkey(f), {}), args.max_aa)
+            or prefix_park_lifted(led.get(relkey(f), {}), f)]
+    # Results are filed by the defline prefix <strain>|<BGC>| (strain_bgc_of). A query without it is filed
+    # under its panel folder name, and the result rows carry that folder name as bgc_id. Say so at RUN start;
+    # RID_REQUIRE_BGC_PREFIX=1 refuses instead. Only queries this run will send are counted: a file already
+    # fetched, waiting or parked has no submission left to protect. tools/blastp_crawl/stage_bgc_queries.py
+    # writes the prefix.
+    no_prefix = [f for f in todo if not bgc_prefixed(f)]
+    if no_prefix:
+        msg = (f"{len(no_prefix)} of {len(todo)} query files to submit have no '<strain>|<BGC>|' defline prefix; "
+               f"their results are filed under the panel folder name, e.g. {relkey(no_prefix[0])}")
+        if os.environ.get("RID_REQUIRE_BGC_PREFIX") == "1":
+            log(f"RUN refused: {msg}. Restage with tools/blastp_crawl/stage_bgc_queries.py.")
+            return 2
+        log(f"  WARNING: {msg}")
 
     deadline = time.time() + args.hours*3600
     inflight = {}          # rid -> [faa, last_poll, submit_epoch]
@@ -897,10 +972,25 @@ def _run_lane(args):
     next_submit_ok = 0.0   # don't attempt a submit before this time (backoff gate)
     pending = None         # the file we're currently trying to submit (retried, never skipped)
 
-    while time.time() < deadline and (idx < len(todo) or pending or inflight):
+    rescan_min = float(getattr(args, "rescan_min", 0.0) or 0.0)   # callers that build args by hand may omit it
+    last_rescan = time.time()
+    while time.time() < deadline and (idx < len(todo) or pending or inflight or rescan_min):
         if args.limit and submitted >= args.limit and not inflight:
             break
         nowt = time.time()
+        # --rescan-min: pick up query files staged after RUN start, without a restart. A file joins the queue when
+        # it has no ledger row, or only a row a fresh run would also send; files already queued are not added twice.
+        if rescan_min and nowt - last_rescan >= rescan_min * 60:
+            last_rescan = nowt
+            queued = set(todo)
+            fresh = [f for f in all_query_files() if f not in queued
+                     and (led.get(relkey(f), {}).get("status") not in ("fetched", "submitted", "submit_failed_parked", "unsure", "retrieval_unverified", "query_unbound")
+                          or length_park_lifted(led.get(relkey(f), {}), args.max_aa)
+                          or prefix_park_lifted(led.get(relkey(f), {}), f))
+                     and not any(v[0] == f for v in inflight.values())]
+            if fresh:
+                todo.extend(fresh)
+                log(f"  RESCAN: {len(fresh)} new query files queued")
         # pick the next file to (re)try; keep it 'pending' until it actually submits
         if pending is None and idx < len(todo) and not (args.limit and submitted >= args.limit):
             pending = todo[idx]; idx += 1
@@ -916,7 +1006,12 @@ def _run_lane(args):
             query_bytes = faa.read_bytes()
             with io.TextIOWrapper(io.BytesIO(query_bytes), errors="replace") as query_reader:
                 text = query_reader.read()
-            why = unsearchable_reason(text, args.min_aa, args.max_aa, args.max_one_residue)
+            # Mid-run the lane has RIDs in flight, so a query without the prefix is parked, not a lane stop.
+            # The RUN-start check above still refuses before anything is sent.
+            why = ""
+            if os.environ.get("RID_REQUIRE_BGC_PREFIX") == "1" and not bgc_prefixed_lines(io.StringIO(text)):
+                why = "no <strain>|<BGC>| first-defline prefix in the buffer"
+            why = why or unsearchable_reason(text, args.min_aa, args.max_aa, args.max_one_residue)
             if why:
                 led[key] = {"strain": strain, "bgc": bgc, "file": key, "rid": "", "rtoe": 0,
                             "submit_iso": now_iso(), "status": "submit_failed_parked",
@@ -977,7 +1072,8 @@ def _run_lane(args):
             if not last_poll and age < first_check_after(led[key].get("rtoe")):
                 continue   # NCBI's own estimate (RTOE) has not passed yet: no status check
             if time.time() - last_poll < poll_interval(age, poll_errs.get(rid, 0)): continue
-            if clnr_hold(age, last_poll): continue   # ClusteredNR quiet polling: first check late, slow searches hourly
+            if not poll_errs.get(rid) and clnr_hold(age, last_poll):
+                continue   # ClusteredNR quiet polling; after a network error the error backoff (poll_interval) decides instead
             if time.time() - last_status_at < status_gap():
                 continue   # spacing between this lane's status checks; the RID stays due for the next pass
             inflight[rid][1] = time.time()
@@ -1188,6 +1284,9 @@ def main():
                    help="park single-protein queries at least this long, to run by hand (0 = off; default 1000)")
     r.add_argument("--max-one-residue", dest="max_one_residue", type=float, default=0.6,
                    help="park single-protein queries where one residue exceeds this fraction (default 0.6)")
+    r.add_argument("--rescan-min", dest="rescan_min", type=float, default=0.0,
+                   help="re-read the query folder every N minutes and queue files staged since RUN start; the lane "
+                        "then runs until --hours ends (0 = off; default 0)")
     r.add_argument("--ignore-handoff", dest="ignore_handoff", action="store_true",
                    help="run a lane even though _HANDOFF_OUT.txt says another machine has it")
     r.add_argument("--allow-mixed-tree", dest="allow_mixed_tree", action="store_true",

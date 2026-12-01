@@ -127,6 +127,18 @@ annotation. These are alternative views, not independent evidence to add togethe
 Prefer the Tier-3 cut when you want counts by source-derived tier; prefer Tier 2 when you
 want the fine-grained family × strain matrix.
 
+## Study-design figures (W01, W02)
+
+These show how a study was done, not results. They take tables written for the figure, not a package.
+- **W01** (`tools/study_workflow_figure.py`): one row of chevrons, one per stage, each with a photo or a schematic
+  locus and a short label.
+- **W02** (`tools/study_workflow_graph.py`): boxes and arrows from a node table and an edge table, so steps can branch
+  and merge. A dashed frame can group the outcomes of one step. It can carry one result image, such as a locus map:
+  the image is cropped and scaled, never redrawn. With `--panel-map`, the crops come from the boxes the gap-rescue map
+  renderer records in `map_layout.json`, for example the isolate row alone. The printed text size of the image is its
+  native size times the scale. It is recorded in `_RUN_INFO.json`, and below 8 pt the tool refuses unless
+  `--allow-small-panel-text` is given.
+
 ## BiG-SCAPE supporting figures
 
 The bundle ships [strain-centric GCF and clinker consumers](BIGSCAPE_FIGURES.md). They are separate from the figures above. Each has its own run, cutoff and source list, and its own states for attempts that did not finish.

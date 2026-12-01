@@ -33,7 +33,7 @@ def plan(spec, out):
                  '--layout',r['layout'],'--palette-set',r['layout'],'--material',r['material'],
                  '--out',Path(out)/r['name']]
         if r.get('point_labels'):
-            if r['panel'] != 'a03' or r['point_labels'] not in ('default','genus'):
+            if r['panel'] not in ('a03','a04') or r['point_labels'] not in ('default','genus','uncrowded'):
                 raise ValueError('point_labels requires A03 and a supported label mode')
             args += ['--point-labels',r['point_labels']]
         if r.get('bar_labels'):

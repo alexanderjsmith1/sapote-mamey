@@ -14,6 +14,7 @@ def test_clusterednr_first_check_waits(tmp_path, monkeypatch):
     assert m.clnr_hold(60, 0) and m.clnr_hold(149, 0) and not m.clnr_hold(150, 0)
 
 def test_clusterednr_slow_search_checked_hourly(tmp_path, monkeypatch):
+    monkeypatch.setenv("RID_CLNR_QUIET_GAP", "3600")   # the gap is a setting; card 467 changed its default to 6 h
     m = load(tmp_path, monkeypatch, "nr_cluster_seq")
     assert not m.clnr_hold(200, time.time() - 90)        # inside the first 5 min: normal ladder
     assert m.clnr_hold(900, time.time() - 600)           # older than 5 min, checked 10 min ago: wait
@@ -25,10 +26,11 @@ def test_nr_database_is_unchanged(tmp_path, monkeypatch):
 
 def test_gate_sits_before_the_status_call():
     src = SCRIPT.read_text(encoding="utf-8")
-    assert src.index("if clnr_hold(age, last_poll): continue") < src.index("last_status_at = time.time()") < src.index("st = status(rid)")
+    assert src.index("and clnr_hold(age, last_poll):") < src.index("last_status_at = time.time()") < src.index("st = status(rid)")
 
 def test_requests_per_protein_drop(tmp_path, monkeypatch):
     """A search stuck 1 h costs 4 checks in its first hour instead of about 20; one ready at 130 s costs 1."""
+    monkeypatch.setenv("RID_CLNR_QUIET_GAP", "3600")
     m = load(tmp_path, monkeypatch, "nr_cluster_seq")
     def checks(ready_at, horizon):
         t, last, n = 0.0, 0.0, 0

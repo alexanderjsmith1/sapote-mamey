@@ -47,3 +47,13 @@ save_candidate <- function(p,w,h) {
   sapote_stamp_files_required(paste0(cfg$stem,c(".png",".pdf",".svg")), paste0("bioassay_",tolower(cfg$kind)))
   writeLines(jsonlite::toJSON(list(width_in=w,height_in=h,minimum_text_pt=8,dpi=600,edge_in=EDGE_IN),auto_unbox=TRUE),paste0(cfg$stem,"_PRINT_SIZE.json"))
 }
+
+# Label until crowded (26 Nov: "label many strains, up until it becomes crowded"). A point is
+# labelled unless more than `max_nb` other points sit within `radius` of it. `radius` is a share of the 0-100% axis
+# range; y distances are scaled by the printed height/width so the radius is round on the page.
+uncrowded <- function(x, y, radius = 0.06, max_nb = 1, aspect = 1) {
+  dx <- outer(x, x, "-") / 100; dy <- outer(y, y, "-") / 100 * aspect
+  (rowSums(sqrt(dx^2 + dy^2) < radius) - 1) <= max_nb
+}
+crowd_radius <- function(prof) if (is.null(prof$label_crowd_radius)) 0.06 else as.numeric(prof$label_crowd_radius)
+crowd_max <- function(prof) if (is.null(prof$label_crowd_max)) 1 else as.integer(prof$label_crowd_max)

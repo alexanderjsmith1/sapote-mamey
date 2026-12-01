@@ -267,6 +267,7 @@ def test_shared_match_notes_go_to_the_footnote_at_print_width(monkeypatch, tmp_p
         res, texts = _drawn_texts(lambda: glm.draw_locus_map(
             tmp_path / "BGC0000000.gbk", rows, [], prots, [core], core, "AS-0", "madurastatin",
             tmp_path / f"n_{width}.png", print_width=width), _inspected_figures)
-        assert any(t.startswith("matches 2 reference genes") for t in texts) is on_map
+        assert not any(t.startswith("matches 2 reference genes") for t in texts)   # ruling 837: no shared-gene note at any width
         if width:
-            assert "each matches 2 reference genes (core_0)" in res["footnote"]
+            assert "each matches 2 reference genes" not in res["footnote"]   # ruling 837: no shared gene stays counted
+            assert "matched more strongly to another reference gene on the same protein" in res["footnote"]

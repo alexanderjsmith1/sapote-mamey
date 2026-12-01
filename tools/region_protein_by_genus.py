@@ -115,13 +115,18 @@ p <- ggplot(d,aes(x=value,y=position)) + theme_pub(8) +
   theme(panel.grid.major.y=element_blank(),legend.position="none",axis.text=element_text(size=8,colour="black"),
         axis.text.y.left=element_markdown(size=8,colour="black"),axis.text.x.bottom=element_markdown(size=8,colour="black"),
         axis.title.x=element_text(size=8,colour="black"),plot.margin=margin(8,10,8,8))
+# The boxes are drawn over the reference points, as open boxes with ink lines. Drawn under them (as before .467), a
+# white box was covered by its own points: a genus with hundreds of references (Streptomyces, n = 442) showed no box.
+box_layers <- list()
 if(length(boxes)) {
  b <- do.call(rbind,boxes)
- p <- p + geom_segment(data=b,aes(x=low,xend=high,y=y,yend=y),inherit.aes=FALSE,colour=PUB_SUB) +
-  geom_segment(data=b,aes(x=low,xend=low,y=y-0.12,yend=y+0.12),inherit.aes=FALSE,colour=PUB_SUB) +
-  geom_segment(data=b,aes(x=high,xend=high,y=y-0.12,yend=y+0.12),inherit.aes=FALSE,colour=PUB_SUB) +
-  geom_rect(data=b,aes(xmin=q1,xmax=q3,ymin=y-0.225,ymax=y+0.225),inherit.aes=FALSE,fill="white",colour=PUB_SUB) +
-  geom_segment(data=b,aes(x=median,xend=median,y=y-0.225,yend=y+0.225),inherit.aes=FALSE,colour=PUB_INK)
+ box_layers <- list(
+  geom_segment(data=b,aes(x=low,xend=q1,y=y,yend=y),inherit.aes=FALSE,colour=PUB_INK,linewidth=.45),
+  geom_segment(data=b,aes(x=q3,xend=high,y=y,yend=y),inherit.aes=FALSE,colour=PUB_INK,linewidth=.45),
+  geom_segment(data=b,aes(x=low,xend=low,y=y-0.12,yend=y+0.12),inherit.aes=FALSE,colour=PUB_INK,linewidth=.45),
+  geom_segment(data=b,aes(x=high,xend=high,y=y-0.12,yend=y+0.12),inherit.aes=FALSE,colour=PUB_INK,linewidth=.45),
+  geom_rect(data=b,aes(xmin=q1,xmax=q3,ymin=y-0.225,ymax=y+0.225),inherit.aes=FALSE,fill=NA,colour=PUB_INK,linewidth=.55),
+  geom_segment(data=b,aes(x=median,xend=median,y=y-0.225,yend=y+0.225),inherit.aes=FALSE,colour=PUB_INK,linewidth=1.1))
  write.table(b,paste0(cfg$out,"_box_summary.tsv"),sep="\t",quote=FALSE,row.names=FALSE)
 }
 write.table(d[,c("strain","genus","role","value","position")],paste0(cfg$out,"_point_positions.tsv"),sep="\t",quote=FALSE,row.names=FALSE)
@@ -192,6 +197,7 @@ if (has_role) {
     scale_size_manual(values=c(Public=1.0,SID=1.5,Comparator=2.4),drop=!nrow(cmpk),name=NULL,labels=KEYS) +
     theme(legend.position="bottom",legend.text=element_markdown(size=8,colour="black"),legend.key.width=unit(10,"pt"),
           legend.margin=margin(0,0,0,0),legend.box.margin=margin(-4,0,0,0)) +
+    box_layers +   # over the reference points, under the isolate diamonds
     geom_point(data=iso,shape=23,size=2.8,fill=PUB_INK,colour="white",stroke=.4) +
     geom_text_repel(data=iso,aes(label=strain),size=cfg$min_text_pt/.pt,fontface="bold",family=PUB_FONT,colour=PUB_INK,
                     seed=7,nudge_y=iso$nudge,direction="x",min.segment.length=0,segment.colour="#6B7483",
@@ -202,7 +208,7 @@ if (has_role) {
   extra <- if (nrow(cmp) && any(cmp$genus[cmp$label != "no"] %in% iso$genus)) 2 * cfg$label_offset else 0
 } else {
   extra <- 0
-  p <- p + geom_point(size=1,colour="#9AA3AE")   # same reference points and italic genus labels as the role path
+  p <- p + geom_point(size=1,colour="#9AA3AE") + box_layers   # same reference points and italic genus labels as the role path
   ylab <- paste0("<i>",genera,"</i> (n = ",sapply(genera,function(g)sum(d$genus==g)),")")
 }
 p <- p +

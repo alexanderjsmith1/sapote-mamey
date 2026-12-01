@@ -47,5 +47,5 @@ def registry_binding(path=None):
     path = Path(path) if path is not None else outgroup_registry_path()
     path = path.resolve()
     return {"name": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-            "authority": "BUNDLED_REFERENCE_ONLY" if path == shipped_registry_path() else "EXTERNAL_SELECTED",
+            "authority": "BUNDLED_REFERENCE_ONLY" if path == shipped_registry_path().resolve() else "EXTERNAL_SELECTED",
             "scientific_acceptance": "NOT_ASSERTED"}

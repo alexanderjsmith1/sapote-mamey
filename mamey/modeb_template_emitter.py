@@ -28,6 +28,7 @@ import csv
 import json
 import math
 import re as _re
+import statistics
 import sys
 from pathlib import Path
 from typing import Optional
@@ -657,7 +658,7 @@ def _body_25_neighbourhood(facts: dict) -> str:
         ranked = sorted(by_ref.items(), key=lambda kv: (-len(kv[1]["genes"]), kv[0]))
         for ref, e in ranked[:8]:
             ids = sorted(e["ids"])
-            med = f"{ids[len(ids) // 2]:.0f}" if ids else "—"
+            med = f"{statistics.median(ids):.0f}" if ids else "—"  # the upper middle value overstated an even-n median
             out.append(f"| {_md_cell(ref)} | {_md_cell(e['src'])} | {len(e['genes'])} of {n_locus} | {med} |")
         out.append(f"\n*{len(by_ref)} references in total. Shared gene order is similarity context, "
                    "not product identity.*")

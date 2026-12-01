@@ -48,7 +48,7 @@ except ImportError:  # bare-script run: bundle root is one level up
 import os as _os, sys as _sys  # v9.7.407: resolve the tools-local emitter from any cwd
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from _console import emit  # noqa: E402
-import argparse, csv, os, sys
+import argparse, csv, os, statistics, sys
 from collections import Counter
 from pathlib import Path
 
@@ -163,7 +163,7 @@ def analyze_strain(strain: str) -> list[dict]:
         except ValueError:
             med_id = 0.0
         if not med_id and anchor_genes:
-            med_id = sorted(h[3] for h in anchor_genes)[len(anchor_genes)//2]
+            med_id = statistics.median([h[3] for h in anchor_genes])  # the upper middle value overstated an even-n median
 
         flags = []
         if n_hit and share < STRONG_FRAC:

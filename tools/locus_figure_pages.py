@@ -20,7 +20,7 @@ of GECCO runs on the MIBiG GenBank files (<BGC>/<BGC>.genes.tsv), for the refere
   and the whole figure is then composed at landscape width; <prefix>_PAGES.json names the maps that fell back.
 --map-height: canvas height of each map in inches (default 6.2); larger values stretch crowded maps vertically.
 
-Writes <out>/panels/<map>/, <out>/logs/, the page files <out>/<prefix>[_page_N].{pdf,png} and <out>/<prefix>_PAGES.json.
+Writes <out>/panels/<map>/, <out>/logs/, the page files <out>/<prefix>[_page_N].{pdf,png} (one PDF per page), <out>/<prefix>_PAGES.json\nand <out>/<prefix>_QC_MANIFEST.tsv, which lists the page PNGs for `tools/figure_render_qc.py --manifest`.
 
 usage: locus_figure_pages.py --spec spec.tsv --out DIR --prefix NAME --mibig-dir DIR [--root DIR] [--gene-names TSV]
        [--mibig-names JSON] [--gecco-dir DIR] [--mibig-gecco-dir DIR] [--width page6.5|double|landscape]
@@ -105,6 +105,22 @@ def map_command(r, a, dst, width=None):
     if getattr(a, "draw_all_accepted", False):
         cmd += ["--draw-all-accepted"]
     return cmd
+
+
+def write_qc_manifest(out, prefix) -> str:
+    """<prefix>_QC_MANIFEST.tsv: the figure's page PNGs only (not the overview, not the panels/ intermediates), for
+    `tools/figure_render_qc.py --manifest`. A panel in panels/ is narrower than the page and is placed at native size, so
+    checking it at the page width reports a false low DPI."""
+    out = Path(out)
+    pngs = sorted(p for p in out.glob(f"{prefix}*.png") if p.parent == out and not p.stem.endswith(("_overview", "_plot_only")))
+    path = out / f"{prefix}_QC_MANIFEST.tsv"
+    from mamey.csv_safety import SafeWriter
+    with open(path, "w", newline="") as fh:
+        w = SafeWriter(fh, delimiter="\t", lineterminator="\n")
+        w.writerow(["png", "source", "note"])
+        for p in pngs:
+            w.writerow([p.name, p.name, "figure page"])
+    return path.name
 
 
 def main(argv=None):
@@ -199,6 +215,7 @@ def main(argv=None):
             return 2
         pages.update(pages=groups, page_command=cmd)
     pages["outputs_sha256"] = {f.name: sha256(f) for f in sorted(out.iterdir()) if f.is_file() and f.suffix in (".png", ".pdf")}
+    pages["qc_manifest"] = write_qc_manifest(out, a.prefix)
     (out / f"{a.prefix}_PAGES.json").write_text(json.dumps(pages, indent=1) + "\n")
     _OUT.info(f"{len(done)} maps on {len(pages['pages'])} page(s) -> {out}")
     return 0

@@ -338,7 +338,7 @@ def cli(kind, r_script, argv=None):
     p.add_argument('--prepare-only',action='store_true')
     p.add_argument('--palette-set',default='default')
     p.add_argument('--bar-labels',action='store_true',help='A06: also print strong/tested above each bar (default: n tested under each bar only)')
-    p.add_argument('--point-labels',choices=('default','genus'),default='default',help='A03: genus = keep every genus and label every isolate that has a 16S genus')
+    p.add_argument('--point-labels',choices=('default','genus','uncrowded'),default='default',help='A03/A04: genus = keep every genus and label every isolate that has a 16S genus; uncrowded = label every isolate except those in crowded groups (layout keys label_crowd_radius, default 0.06 of the axis range, and label_crowd_max, default 1 neighbour)')
     p.add_argument('--x-axis',choices=('count','share'),default=None,help='A01: count = isolates tested (default); share = each row as 100%% with strong / tested at its end. Default: the layout key a01_x_axis')
     a=p.parse_args(argv)
     if sha(a.table)!=a.table_sha256 or sha(a.lock)!=a.lock_sha256:
@@ -384,8 +384,9 @@ def cli(kind, r_script, argv=None):
               'either': ' Labelled points: every isolate with at least 80% inhibition of either target.',
               'genus': ' Labelled points: every isolate with a 16S genus. Labels of isolates near 0% MRSA are set in a row below '
                        'the axis, and labels of isolates near 0% Candida in a column left of it, each joined to its point by a '
-                       'line. Isolates with no 16S sequence are not labelled.'}.get(
-                  'genus' if a.point_labels == 'genus' else profile.get('a04_point_labels'), '') if kind == 'A04' else ''
+                       'line. Isolates with no 16S sequence are not labelled.',
+              'uncrowded': ' Labelled points: every isolate except those in crowded groups, where labels would overlap.'}.get(
+                  a.point_labels if a.point_labels in ('genus', 'uncrowded') else profile.get('a04_point_labels'), '') if kind == 'A04' else ''
     per = 'Each point is one fraction (one fraction-plate well); ' if kind == 'A07' else ''
     if kind == 'A01' and x_axis == 'share':
         min_n = int(profile.get('a01_share_min_isolates') or 3)

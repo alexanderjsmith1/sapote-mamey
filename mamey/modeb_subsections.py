@@ -21,7 +21,10 @@ import csv
 import glob
 import json
 import os
+import statistics
 import sys
+
+from .missing_values import optional_float
 
 from .modeb_domain_phylogeny import domain_phylogeny  # P360-002 (§41 interim)
 from .source_scans import cctt_trigger_corroborated  # AUDIT_374: honor the CCTT class-compat
@@ -110,6 +113,11 @@ _CHANNEL_STORES = [(("blastp_nr",), "nr"),
                    (("blastp_swissprot",), "Swiss-Prot"), (("blastp_ebi",), "EBI")]
 
 
+def _recorded_percent(value):
+    number = optional_float(value)
+    return number if number is not None and 0 <= number <= 100 else None
+
+
 def blastp_channel_evidence(pkg, bgc_id) -> str:
     pkg = Path(pkg)
     have = []
@@ -130,19 +138,26 @@ def blastp_channel_evidence(pkg, bgc_id) -> str:
          "never conflated. BLASTp is similarity, not a product-identity claim. -->",
          "| channel | genes | best %id | best %pos | nearest subject (rank-1 exemplar) |",
          "|---|--:|--:|--:|---|"]
+    missing_metrics = False
     for label, rows in have:
         r1 = [r for r in rows if str(r.get("hit_rank", "")).strip() == "1"]
         genes = len({r.get("gene") for r in r1}) or len({r.get("gene") for r in rows})
         def _f(r, k):
-            try:
-                return float(r.get(k) or 0)
-            except ValueError:
-                return 0.0
-        best = max(r1 or rows, key=lambda r: _f(r, "pct_identity"))
-        L.append(f"| {label} | {genes} | {_f(best,'pct_identity'):.0f}% | {_f(best,'pct_positives'):.0f}% | "
+            return _recorded_percent(r.get(k))
+        def _rank(r):
+            value = _f(r, 'pct_identity')
+            return value if value is not None else -1.0
+        best = max(r1 or rows, key=_rank)
+        identity, positives = _f(best, 'pct_identity'), _f(best, 'pct_positives')
+        identity_text = '' if identity is None else f'{identity:.0f}%'
+        positives_text = '' if positives is None else f'{positives:.0f}%'
+        missing_metrics = missing_metrics or identity is None or positives is None
+        L.append(f"| {label} | {genes} | {identity_text} | {positives_text} | "
                  f"{_clean(best.get('subject_def'))[:44]} [{_clean(best.get('subject_organism'))[:20]}] |")
     L.append("")
-    L.append("*Per-gene top-10 hits with both metrics are in the package channel stores "
+    if missing_metrics:
+        L.append('*Blank percentage cells have no recorded valid value; a measured 0% is retained.*')
+    L.append("*Per-gene top-10 hits and their recorded metrics are in the package channel stores "
              "(`blastp_nr/`, `blastp_clustered_nr/`, `blastp_swissprot/`). Identity = exact matches; "
              "positives = conservative-substitution similarity.*")
     return "\n".join(L)
@@ -158,22 +173,27 @@ def gene_clusterblast(pkg, bgc_id) -> str:
         if ref:
             by_ref[ref].append(r)
     def _pid(r):
-        try:
-            return float(r.get("pct_identity") or 0)
-        except ValueError:
-            return 0.0
-    ranked = sorted(by_ref.items(), key=lambda kv: (-len(kv[1]), -max(_pid(x) for x in kv[1])))
+        return _recorded_percent(r.get('pct_identity'))
+    def _best_pid(rs):
+        return max((number for row in rs if (number := _pid(row)) is not None), default=-1.0)
+    ranked = sorted(by_ref.items(), key=lambda kv: (-len(kv[1]), -_best_pid(kv[1])))
     L = ["#### Gene-based ClusterBlast (per-gene antiSMASH reference channel)",
          "<!-- gate-safe subsection; per-GENE reference hits (distinct from region-level KCB). "
          "Similarity anchors for the class, not identity. -->",
          f"{len(rows)} per-gene hits across {len(by_ref)} reference cluster(s). Top references by "
          "genes shared:", "",
          "| reference (accession / cluster) | genes | median %id | source |", "|---|--:|--:|---|"]
+    missing_identity = []
     for ref, rs in ranked[:6]:
-        pids = sorted(_pid(x) for x in rs)
-        med = pids[len(pids) // 2] if pids else 0
-        L.append(f"| {ref[:40]} | {len({x.get('query_gene') for x in rs})} | {med:.0f}% | "
+        pids = [number for row in rs if (number := _pid(row)) is not None]
+        median_text = f'{statistics.median(pids):.0f}%' if pids else 'not recorded'
+        L.append(f"| {ref[:40]} | {len({x.get('query_gene') for x in rs})} | {median_text} | "
                  f"{_clean(rs[0].get('reference_source'))[:16]} |")
+        if len(pids) != len(rs):
+            missing_identity.append(f'{ref[:40]}: {len(pids)} of {len(rs)} hit rows')
+    if missing_identity:
+        L.extend(['', '*Recorded identity values used for the median: ' + '; '.join(missing_identity)
+                  + '. Missing or invalid identities are omitted; a measured zero is retained.*'])
     return "\n".join(L)
 
 

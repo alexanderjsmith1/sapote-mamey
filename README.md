@@ -371,4 +371,4 @@ Code is released under the MIT License (`LICENSE`), © 2026 Alexander J. Smith. 
 Use [Choose a task](docs/USER_TASK_ROUTER.md) to turn your request into a named workflow, required inputs, owning guide and reviewable outputs. Assistants can use its [JSON routes](docs/USER_TASK_ROUTER.json), under the scope and source rules in [AGENTS.md](AGENTS.md).
 
 ---
-*Current bundle: sapote-mamey-v9.7.466 / engine 1.9.182 · build 20261124v97466a · release profile: CODE (see RELEASE_MANIFEST.md)*
+*Current bundle: sapote-mamey-v9.7.467 / engine 1.9.183 · build 20261130v97467a · release profile: CODE (see RELEASE_MANIFEST.md)*

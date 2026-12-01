@@ -97,6 +97,37 @@ def _sensitivity_args(sensitivity: str | None) -> list[str]:
     return [f"--{sensitivity}"]
 
 
+# DIAMOND writes large temporary files during blastp. They go in the work folder, which callers can place inside
+# their own output folder (tmpdir=..., or MAMEY_DIAMOND_TMPDIR), never by default on a full system disk unchecked.
+MIN_FREE_GB = float(os.environ.get("MAMEY_DIAMOND_MIN_FREE_GB", "5"))
+
+
+def _work_dir(prefix: str, tmpdir: str | None) -> str:
+    """Make the per-call work folder inside tmpdir (or MAMEY_DIAMOND_TMPDIR, or the system temp folder),
+    refusing when that disk has less than MIN_FREE_GB free."""
+    parent = tmpdir or os.environ.get("MAMEY_DIAMOND_TMPDIR") or None
+    if parent is not None:
+        os.makedirs(parent, exist_ok=True)
+    work = tempfile.mkdtemp(prefix=prefix, dir=parent)
+    free_gb = shutil.disk_usage(work).free / 1e9
+    if free_gb < MIN_FREE_GB:
+        shutil.rmtree(work, ignore_errors=True)
+        raise OSError(f"DIAMOND work folder {os.path.dirname(work)} has {free_gb:.1f} GB free, under the "
+                      f"{MIN_FREE_GB:g} GB floor; pass tmpdir= or set MAMEY_DIAMOND_TMPDIR to a disk with room")
+    return work
+
+
+def capped_queries(hits: list[dict[str, Any]], max_target_seqs: int | None) -> list[str]:
+    """Queries whose distinct targets reached the max_target_seqs cap: further hits may have been dropped.
+    None or 0 means no cap, so nothing is reported."""
+    if not max_target_seqs:
+        return []
+    targets: dict[str, set] = {}
+    for h in hits:
+        targets.setdefault(h.get("qseqid"), set()).add(h.get("sseqid"))
+    return sorted(q for q, s in targets.items() if q is not None and len(s) >= max_target_seqs)
+
+
 def _run_diamond_blastp_raw(db_path: str, query_fasta: str, out_path: str, threads: int,
                             sensitivity: str | None = None, max_target_seqs: int | None = None) -> list[str]:
     """Call DIAMOND blastp with an explicit -outfmt 6 column spec via the raw argv entry
@@ -110,6 +141,7 @@ def _run_diamond_blastp_raw(db_path: str, query_fasta: str, out_path: str, threa
         "--out", out_path,
         "--outfmt", "6", *_OUTFMT6_COLS,
         "--threads", str(threads),
+        "--tmpdir", os.path.dirname(out_path),
         "--quiet",
         *_sensitivity_args(sensitivity),
         *([] if max_target_seqs is None else ["--max-target-seqs", str(max_target_seqs)]),
@@ -198,7 +230,7 @@ def build_db(reference_fasta: str, db_path: str, threads: int = 1) -> dict[str, 
 
 def align_fasta(query_fasta: str, reference_fasta: str, threads: int = 1,
                 min_pident: float = 0.0, min_qcov: float = 0.0, sensitivity: str | None = None,
-                max_target_seqs: int | None = None) -> dict[str, Any]:
+                max_target_seqs: int | None = None, tmpdir: str | None = None) -> dict[str, Any]:
     """Align query proteins against a reference protein FASTA and return parsed hits.
 
     Builds a temporary DIAMOND db from reference_fasta, runs blastp, parses -outfmt 6.
@@ -207,8 +239,10 @@ def align_fasta(query_fasta: str, reference_fasta: str, threads: int = 1,
     short motif hits.
 
     sensitivity: DIAMOND search mode (see SENSITIVITIES); None keeps DIAMOND's default.
+    tmpdir: folder for the work files and DIAMOND's temporary files (default MAMEY_DIAMOND_TMPDIR, then system temp).
 
-    Returns {ok, hits: [ {col: val, ...} ], n_hits, reason}. Degrades gracefully:
+    Returns {ok, hits: [ {col: val, ...} ], n_hits, capped_queries, reason}; capped_queries lists queries that
+    reached max_target_seqs, whose further hits may have been dropped. Degrades gracefully:
     ok=False with a reason when DIAMOND is unavailable or inputs are missing.
     """
     _sensitivity_args(sensitivity)  # refuse an unknown mode before any work
@@ -227,12 +261,16 @@ def align_fasta(query_fasta: str, reference_fasta: str, threads: int = 1,
     except Exception:
         _have_binding = False
     if not _have_binding:
-        return _align_fasta_cli(query_fasta, reference_fasta, threads, min_pident, min_qcov, sensitivity, max_target_seqs)
+        return _align_fasta_cli(query_fasta, reference_fasta, threads, min_pident, min_qcov, sensitivity, max_target_seqs,
+                                tmpdir)
 
     provenance = _forward_provenance("diamond4py", query_fasta, reference_fasta, threads, min_pident, min_qcov, sensitivity)
     if max_target_seqs is not None:
         provenance["backend_defaults"]["max_target_seqs"] = f"EXPLICIT {max_target_seqs} (0 = no limit)"
-    tmp = tempfile.mkdtemp(prefix="mamey_diamond_")
+    try:
+        tmp = _work_dir("mamey_diamond_", tmpdir)
+    except OSError as exc:
+        return {"ok": False, "hits": [], "n_hits": 0, "reason": str(exc)}
     try:
         db_path = os.path.join(tmp, "ref.dmnd")
         built = build_db(reference_fasta, db_path, threads=threads)
@@ -241,7 +279,8 @@ def align_fasta(query_fasta: str, reference_fasta: str, threads: int = 1,
         out_path = os.path.join(tmp, "hits.tsv")
         provenance["alignment_argv"] = _run_diamond_blastp_raw(built["db_path"], query_fasta, out_path, threads, sensitivity, max_target_seqs)
         hits = _parse_outfmt6(out_path, min_pident=min_pident, min_qcov=min_qcov)
-        return {"ok": True, "hits": hits, "n_hits": len(hits), "reason": "ok", "provenance": provenance}
+        capped = capped_queries(hits, max_target_seqs)
+        return {"ok": True, "hits": hits, "n_hits": len(hits), "capped_queries": capped, "reason": "ok", "provenance": provenance}
     except Exception as exc:
         return {"ok": False, "hits": [], "n_hits": 0, "reason": f"blastp failed: {type(exc).__name__}: {exc}"}
     finally:
@@ -249,7 +288,8 @@ def align_fasta(query_fasta: str, reference_fasta: str, threads: int = 1,
 
 
 def _align_fasta_cli(query_fasta: str, reference_fasta: str, threads: int,
-                     min_pident: float, min_qcov: float, sensitivity: str | None = None, max_target_seqs: int | None = None) -> dict[str, Any]:
+                     min_pident: float, min_qcov: float, sensitivity: str | None = None, max_target_seqs: int | None = None,
+                     tmpdir: str | None = None) -> dict[str, Any]:
     """v9.7.409 (AUDIT_cli_code_bugs #1): align via the `diamond` CLI (makedb + blastp -outfmt 6)
     when the diamond4py binding is not compiled but a DIAMOND executable is on PATH. Reuses the
     same _OUTFMT6_COLS spec and _parse_outfmt6 parser as the binding path, so hit dicts are
@@ -260,7 +300,10 @@ def _align_fasta_cli(query_fasta: str, reference_fasta: str, threads: int,
     provenance = _forward_provenance("diamond_cli", query_fasta, reference_fasta, threads, min_pident, min_qcov, sensitivity, exe)
     if max_target_seqs is not None:
         provenance["backend_defaults"]["max_target_seqs"] = f"EXPLICIT {max_target_seqs} (0 = no limit)"
-    tmp = tempfile.mkdtemp(prefix="mamey_diamondcli_")
+    try:
+        tmp = _work_dir("mamey_diamondcli_", tmpdir)
+    except OSError as exc:
+        return {"ok": False, "hits": [], "n_hits": 0, "reason": str(exc)}
     try:
         db_path = os.path.join(tmp, "ref.dmnd")
         out_path = os.path.join(tmp, "hits.tsv")
@@ -268,12 +311,13 @@ def _align_fasta_cli(query_fasta: str, reference_fasta: str, threads: int,
                         "--threads", str(threads), "--quiet"],
                        check=True, capture_output=True)
         command = [exe, "blastp", "--db", db_path, "--query", query_fasta, "--out", out_path,
-                   "--outfmt", "6", *_OUTFMT6_COLS, "--threads", str(threads), "--quiet",
+                   "--outfmt", "6", *_OUTFMT6_COLS, "--threads", str(threads), "--tmpdir", tmp, "--quiet",
                    *_sensitivity_args(sensitivity), *([] if max_target_seqs is None else ["--max-target-seqs", str(max_target_seqs)])]
         provenance["alignment_argv"] = command
         subprocess.run(command, check=True, capture_output=True)
         hits = _parse_outfmt6(out_path, min_pident=min_pident, min_qcov=min_qcov)
-        return {"ok": True, "hits": hits, "n_hits": len(hits), "reason": "ok (diamond CLI)", "provenance": provenance}
+        return {"ok": True, "hits": hits, "n_hits": len(hits), "capped_queries": capped_queries(hits, max_target_seqs),
+                "reason": "ok (diamond CLI)", "provenance": provenance}
     except Exception as exc:
         return {"ok": False, "hits": [], "n_hits": 0,
                 "reason": f"diamond CLI failed: {type(exc).__name__}: {exc}"}
@@ -282,7 +326,7 @@ def _align_fasta_cli(query_fasta: str, reference_fasta: str, threads: int,
 
 
 def search_db(query_fasta: str, db_path: str, threads: int = 1, sensitivity: str | None = None,
-              evalue: str = "1e-5", max_target_seqs: int = 25) -> dict[str, Any]:
+              evalue: str = "1e-5", max_target_seqs: int = 25, tmpdir: str | None = None) -> dict[str, Any]:
     """Search query proteins against a prebuilt DIAMOND database (.dmnd), e.g. the local MIBiG protein database.
 
     Same hit dicts as align_fasta. Uses the `diamond` CLI; returns ok=False with a reason when it is absent."""
@@ -292,15 +336,19 @@ def search_db(query_fasta: str, db_path: str, threads: int = 1, sensitivity: str
         return {"ok": False, "hits": [], "n_hits": 0, "reason": "no diamond CLI on PATH"}
     if not os.path.exists(query_fasta) or not os.path.exists(db_path):
         return {"ok": False, "hits": [], "n_hits": 0, "reason": f"missing query or database: {query_fasta}, {db_path}"}
-    tmp = tempfile.mkdtemp(prefix="mamey_diamonddb_")
+    try:
+        tmp = _work_dir("mamey_diamonddb_", tmpdir)
+    except OSError as exc:
+        return {"ok": False, "hits": [], "n_hits": 0, "reason": str(exc)}
     try:
         out_path = os.path.join(tmp, "hits.tsv")
         subprocess.run([exe, "blastp", "--db", db_path, "--query", query_fasta, "--out", out_path, "--outfmt", "6",
-                        *_OUTFMT6_COLS, "--threads", str(threads), "--evalue", str(evalue),
+                        *_OUTFMT6_COLS, "--threads", str(threads), "--tmpdir", tmp, "--evalue", str(evalue),
                         "--max-target-seqs", str(max_target_seqs), "--quiet", *_sensitivity_args(sensitivity)],
                        check=True, capture_output=True)
         hits = _parse_outfmt6(out_path)
-        return {"ok": True, "hits": hits, "n_hits": len(hits), "reason": "ok (diamond CLI, prebuilt db)"}
+        return {"ok": True, "hits": hits, "n_hits": len(hits), "capped_queries": capped_queries(hits, max_target_seqs),
+                "reason": "ok (diamond CLI, prebuilt db)"}
     except Exception as exc:
         return {"ok": False, "hits": [], "n_hits": 0, "reason": f"diamond search failed: {type(exc).__name__}: {exc}"}
     finally:

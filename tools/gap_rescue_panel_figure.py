@@ -192,9 +192,12 @@ def compose(folders, out: Path, letters="abcdefgh", pages=None, width_in=7.2, ma
     pdf_path = out.with_suffix(".pdf")
     page_pngs = ([out.with_name(out.name + ".png")] if len(groups) == 1 else
                  [out.with_name(f"{out.name}_page_{''.join(letters[i] for i in g)}.png") for g in groups])
+    # a figure of several pages also writes one PDF per page beside its PNG, so a render check of the page PNG finds its
+    # vector companion (a one-page figure already has <out>.pdf beside <out>.png)
+    page_pdfs = [png.with_suffix(".pdf") for png in page_pngs] if len(groups) > 1 else []
     over_png = out.with_name(out.name + "_overview.png") if overview and len(groups) > 1 else None
     info_path = out.with_name(out.name + "_RUN_INFO.json")
-    for p in [pdf_path, *page_pngs, info_path] + ([over_png] if over_png else []):
+    for p in [pdf_path, *page_pngs, *page_pdfs, info_path] + ([over_png] if over_png else []):
         if p.exists():
             raise PanelFigureError(f"GAP_RESCUE_PANEL_FIGURE: {p} exists; choose a new --out")
     figs = []
@@ -213,8 +216,11 @@ def compose(folders, out: Path, letters="abcdefgh", pages=None, width_in=7.2, ma
     # module in the same process (mamey/cohort_figures.py, tools/render_dapr_boards.py) cannot crop or pad it.
     with plt.rc_context({"savefig.bbox": "standard"}):
         with PdfPages(pdf_path, metadata=glm.savefig_metadata(pdf_path, "gap_rescue_panel_figure")) as pdf:
-            for (fig, _), png in zip(figs, page_pngs):
+            for gi, ((fig, _), png) in enumerate(zip(figs, page_pngs)):
                 pdf.savefig(fig, facecolor="white")
+                if page_pdfs:
+                    fig.savefig(page_pdfs[gi], facecolor="white",
+                                metadata=glm.savefig_metadata(page_pdfs[gi], "gap_rescue_panel_figure"))
                 fig.savefig(png, dpi=DPI, facecolor="white",
                             metadata=glm.savefig_metadata(png, "gap_rescue_panel_figure"))
                 plt.close(fig)
@@ -229,8 +235,9 @@ def compose(folders, out: Path, letters="abcdefgh", pages=None, width_in=7.2, ma
                         "class_unclear": bool(k.get("class_unclear"))} for i, (f, png, k) in enumerate(maps)],
             "key_classes": classes, "key_class_unclear": unclear, "gecco_key": gecco,
             "identity_ramp": list(glm.IDENTITY_RAMP), "identity_range": list(glm.IDENTITY_RANGE),
-            "pages": [{"letters": "".join(letters[i] for i in g), "height_in": round(H, 3), "png": str(p)}
-                      for g, (_, H), p in zip(groups, figs, page_pngs)],
+            "pages": [{"letters": "".join(letters[i] for i in g), "height_in": round(H, 3), "png": str(p),
+                       "pdf": str(page_pdfs[gi]) if page_pdfs else str(pdf_path)}
+                      for gi, (g, (_, H), p) in enumerate(zip(groups, figs, page_pngs))],
             "pdf": str(pdf_path), "overview_png": str(over_png) if over_png else None,
             "overview_height_in": round(over_h, 3) if over_h else None}
     info_path.write_text(json.dumps(info, indent=1) + "\n")

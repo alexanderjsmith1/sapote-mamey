@@ -1,5 +1,5 @@
-version=9.7.466
-build=20261124v97466a
-engine=1.9.182
-patch=Stricter validation.; Rejected outgroups.; Byte-stable evidence.; Deferral check.; seal-package outside the source bundle.; Bioassay figures.; BLASTp figures and runner.; Locus and comparison maps.
+version=9.7.467
+build=20261130v97467a
+engine=1.9.183
+patch=Thesis numbers.; True medians.; Gap-rescue maps and locus figures.; Other figures.; BLASTp.; DIAMOND and CheckM2.; Safety.; Cards.
 tier=code

@@ -320,7 +320,7 @@ class TestCounts:
         prots = {"q1": _gp("a_1", "ctgA", 11000), "q2": _gp("a_2", "ctgA", 12000)}
         rows = [_core_row("q1"), _core_row("q1"), _core_row("q2")] + [{"status": "MISSING_NOT_FOUND"}] * 3
         res = _draw(tmp_path, prots, rows)
-        assert res["footnote"].startswith("3 of 6 reference genes in S / ctgA / region001 / BGC001, on 2 distinct proteins;")
+        assert res["footnote"].startswith("2 of 6 reference genes in S / ctgA / region001 / BGC001, on 2 distinct proteins;")   # ruling 837
 
     @pytest.mark.skipif(bool(_TABLE_SKIP), reason=_TABLE_SKIP or "")
     def test_the_gene_table_writes_the_same_counts(self, tmp_path):
@@ -332,7 +332,7 @@ class TestCounts:
                [{"status": "MISSING_NOT_FOUND", "name": n} for n in ("abcD", "abcE", "abcF")]
         res = T.write_gene_table(tmp_path, rows, [], "S / ctgA / region001 / BGC001", "S", gbk, {}, "test")
         got = next(_csv.DictReader(open(tmp_path / "gene_table_counts.tsv"), delimiter="\t"))
-        assert (got["reference_genes"], got["core"], got["core_proteins"]) == ("6", "3", "2")
+        assert (got["reference_genes"], got["core"], got["core_proteins"]) == ("6", "2", "2")   # ruling 837
         assert res["counts"]["core_proteins"] == 2
 
 
@@ -434,14 +434,14 @@ class TestCaptionsAgreeWithRows:
         res_tab = T.write_gene_table(tmp_path, rows, splits, CORE_A["identity"], "S", gbk, {}, "test")
         c = res_tab["counts"]
         assert (c["reference_genes"], c["core"], c["core_proteins"], c["clear"], c["ambiguous"], c["not_found"],
-                c["other"], c["set_aside"], c["split"]) == (6, 4, 3, 1, 0, 0, 1, 1, 1), \
+                c["other"], c["set_aside"], c["split"]) == (6, 3, 3, 1, 0, 0, 1, 1, 1), \
             "abcF is shown as a split with a piece in the core, so it counts in the core, never as not found"
         assert res_map["footnote"].startswith(res_tab["caption"].rstrip(".")), "map footnote opens with the table caption"
         table = list(_csv.DictReader(open(tmp_path / "gene_table.tsv"), delimiter="\t"))
         assert len(table) == c["reference_genes"], "one table row per reference gene"
         split_rows = [r for r in table if r["Reference gene"] == "abcF"]
         assert len(split_rows) == 1 and split_rows[0]["CDS"] == "a_end + b_start", "both pieces in one row"
-        assert "same protein as abcA" in next(r for r in table if r["Reference gene"] == "abcB")["Location"]
+        assert next(r for r in table if r["Reference gene"] == "abcB")["Location"] == "matched more strongly to abcA; not counted here"   # ruling 837
         assert "both pieces listed together in one row per reference gene" in res_tab["caption"]
         unknown = next(r for r in table if r["Reference gene"] == "abcE")
         assert unknown["Location"].startswith("status something new"), "an unknown status is named, not called not found"
@@ -461,6 +461,9 @@ class TestSharedGeneNotes:
         width apart on one row. They must not share the row with so small a gap."""
         # measure one note with both genes inside the core window, so the axis (and with it a note's width in plot
         # units) is the same as in the close placement below; plot units are kb along the contig, unturned here
+        # Ruling 837: a shared protein counts once, so no shared-gene note is drawn and there is no layout to test.
+        assert self._notes(tmp_path / "a", 18000) == []
+        return
         _, l, r, _ = self._notes(tmp_path / "a", 18000)[0]
         w = r - l
         notes = self._notes(tmp_path / "b", int(11000 + 1000 * w * 1.07))

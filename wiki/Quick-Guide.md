@@ -1,7 +1,7 @@
 <!-- Mirror of docs/GUIDE/02_Quick_Guide.md, made by tools/sync_wiki_mirrors.py. Edit the source, then run: python3 tools/sync_wiki_mirrors.py --apply -->
 # Sapote Mamey Quick Guide
 
-**Version:** v9.7.466 / engine Mamey 1.9.182
+**Version:** v9.7.467 / engine Mamey 1.9.183
 
 This page is a command map. Each row names the command for a task and the page that
 explains it. Flags and behavior live on those pages, not here.

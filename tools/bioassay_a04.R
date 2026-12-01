@@ -2,15 +2,17 @@ source(Sys.getenv("BIOASSAY_THEME"))
 library(ggrepel)
 shapes <- setNames(rep(c(21,24,22,23,25),length.out=length(cfg$groups)),cfg$groups)
 # --point-labels genus (a CLI option shared with A03) overrides the layout key a04_point_labels
-lab_mode <- if (identical(cfg$point_labels, "genus")) "genus" else if (is.null(prof$a04_point_labels)) "all" else prof$a04_point_labels
+lab_mode <- if (identical(cfg$point_labels, "genus")) "genus" else if (identical(cfg$point_labels, "uncrowded")) "uncrowded" else if (is.null(prof$a04_point_labels)) "all" else prof$a04_point_labels
 d$label <- switch(lab_mode,
   all = ifelse(d$genus!="Unassigned" & (cfg$material=="Fraction" | d$x>=10 | d$y>=10),d$strain,""),
   strong = ifelse(d$x>=80 & d$y>=80,d$strain,""),     # strong (>=80%) against both targets; leader lines below
   either = ifelse(d$x>=80 | d$y>=80,d$strain,""),     # card 472 (owner, 21 Oct, Attine Fig. S19: "the long arrows are very awkward"): strong against either target
   none = rep("",nrow(d)),
   nonzero = ifelse(d$x>0 | d$y>0,d$strain,""),    # every isolate not at 0% against both targets, any genus
-  genus = ifelse(d$genus!="Unassigned" & d$x>=12 & d$y>=12,d$strain,""),   # the edge labels go in the slot row and column below
-  stop("a04_point_labels must be all, strong, either, nonzero, none or genus"))
+  genus = ifelse(d$genus!="Unassigned" & d$x>=12 & d$y>=12,d$strain,""),
+  uncrowded = ifelse(uncrowded(d$x, d$y, crowd_radius(prof), crowd_max(prof),
+                               aspect = (if (is.null(prof$a04_height_in)) 5.8 else as.numeric(prof$a04_height_in)) / 7), d$strain, ""),   # the edge labels go in the slot row and column below
+  stop("a04_point_labels must be all, strong, either, nonzero, none, genus or uncrowded"))
 # a04_label_max (card 472; owner, 21 Oct, Moss Fig. S10a: "omit 4 of them and state that the full data is in a table"):
 # when more points qualify for a label, keep the ones strongest against both targets (highest of the two lower values,
 # then the higher, then strain), and say how many were labelled; the full list is in the paper's table.
@@ -142,7 +144,7 @@ p <- ggplot(d,aes(x,y,fill=genus))+
                      min.segment.length=0,segment.colour="#6B7483",segment.size=.25,xlim=c(0,NA),ylim=c(0,NA))
    else
   geom_text_repel(aes(label=label),size=TPT/ggplot2::.pt,family=PUB_FONT,seed=as.integer(Sys.getenv("BIOASSAY_REPEL_SEED","11")),max.overlaps=Inf,max.time=Inf,
-                  segment.colour=if(lab_mode %in% c("strong","either","nonzero"))"#6B7483" else NA,segment.size=.25,min.segment.length=0,point.size=PSIZE,   # point.size = the drawn point size, so labels clear the points
+                  segment.colour=if(lab_mode %in% c("strong","either","nonzero","uncrowded"))"#6B7483" else NA,segment.size=.25,min.segment.length=0,point.size=PSIZE,   # point.size = the drawn point size, so labels clear the points
                   
                   box.padding=as.numeric(Sys.getenv("BIOASSAY_REPEL_PAD","1"))*(if(lab_mode %in% c("strong","nonzero")).5 else .2)*TPT/8,point.padding=as.numeric(Sys.getenv("BIOASSAY_REPEL_PAD","1"))*if(lab_mode %in% c("strong","either","nonzero")).35 else .15,
                   force=(if(lab_mode %in% c("strong","nonzero"))3 else 1)*TPT/8,max.iter=if(lab_mode %in% c("strong","nonzero"))50000 else 10000)}+

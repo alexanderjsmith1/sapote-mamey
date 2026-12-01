@@ -1,14 +1,11 @@
-"""gap_rescue_shared_protein.py - one isolate protein stands for one reference gene.
+"""gap_rescue_shared_protein.py - one isolate protein counts once.
 
-Ruling 696: "drop weak out-of-order matches". When the same isolate protein is the best match
-(status PRESENT_IN_CORE, same best_protein) for two or more reference genes, the strongest match keeps its row
-(highest best_identity_pct; a tie goes to the earlier reference gene). Every other row of that protein is dropped when
-
-  (a) its identity is more than SHARE_MAX_GAP (15) points below the strongest, or
-  (b) its reference gene is not adjacent (|index difference| > 1) to the strongest match's reference gene.
-
-Test (b) does not apply when either reference gene is a modular PKS or NRPS gene (modular_pks true, or the gene kind or
-product names an NRPS or a type I or modular PKS); test (a) always applies.
+Ruling 837 (24 Nov, final form "No, count once"), which replaces the narrower ruling 696 test: when the same
+isolate protein is the best match (same best_protein) for two or more reference genes, whether in the core region
+(PRESENT_IN_CORE) or elsewhere in the genome (MISSING_FOUND_CLEAR, MISSING_FOUND_AMBIGUOUS), the strongest match keeps
+its row (highest best_identity_pct; a tie goes to the earlier reference gene). Every other row of that protein is
+dropped. There is no identity-gap test, no order test and no exception for modular PKS or NRPS proteins: no modular span
+in the saved runs is resolved, so a shared protein counts once.
 
 A dropped row gets status SHARED_WEAKER_MATCH. It is no longer counted as found and gets no ribbon. Two columns say
 what it yielded to: shared_protein (the protein) and shared_stronger_gene (the reference gene it matched less well).
@@ -22,9 +19,10 @@ from __future__ import annotations
 import re
 
 SHARED_STATUS = "SHARED_WEAKER_MATCH"
-SHARE_MAX_GAP = 15.0
 SHARED_COLS = ["shared_protein", "shared_stronger_gene"]
-# type II and type III PKS genes are single-domain enzymes, not assembly lines: they do not waive the order test
+FOUND_STATUSES = ("PRESENT_IN_CORE", "MISSING_FOUND_CLEAR", "MISSING_FOUND_AMBIGUOUS")
+# Kept for callers that still import them; ruling 837 uses neither.
+SHARE_MAX_GAP = None
 _MODULAR = re.compile(r"\bnrps\b|non-?ribosomal peptide synthet|(?<!type ii )(?<!type iii )\bmodular\b|\btype i (pks|polyketide synthase)\b|\bmodular (pks|polyketide)", re.I)
 
 
@@ -33,7 +31,7 @@ def _true(v) -> bool:
 
 
 def is_modular(row: dict) -> bool:
-    """A modular PKS or NRPS reference gene: the row's modular_pks flag, or its kind or product names one."""
+    """A modular PKS or NRPS reference gene. Descriptive only under ruling 837: it no longer changes the count."""
     return (_true(row.get("modular_pks"))
             or bool(_MODULAR.search(f"{row.get('reference_gene_kind') or ''} {row.get('reference_product') or ''}")))
 
@@ -50,9 +48,9 @@ def _gene_label(row: dict) -> str:
 
 
 def apply_one_protein_one_reference_gene(rows) -> list[dict]:
-    """rows (gap_rescue.tsv rows, strings or typed) -> the same rows, in the same order, with each weaker shared match
-    set to SHARED_WEAKER_MATCH and given the SHARED_COLS keys. Other rows are returned as they came (a missing
-    SHARED_COLS key reads as blank in the writer)."""
+    """rows (gap_rescue.tsv rows, strings or typed) -> the same rows, in the same order, with every weaker match on a
+    shared protein set to SHARED_WEAKER_MATCH and given the SHARED_COLS keys. A row already set to SHARED_WEAKER_MATCH
+    stays so (idempotence). Other rows are returned as they came."""
     out = [dict(r) for r in rows]
     def key(i):
         try:
@@ -62,19 +60,14 @@ def apply_one_protein_one_reference_gene(rows) -> list[dict]:
     rank = {i: n for n, i in enumerate(sorted(range(len(out)), key=key))}
     groups: dict[str, list[int]] = {}
     for i, r in enumerate(out):
-        if r.get("status") == "PRESENT_IN_CORE" and r.get("best_protein"):
+        if r.get("status") in FOUND_STATUSES and r.get("best_protein"):
             groups.setdefault(r["best_protein"], []).append(i)
     for pid, idx in groups.items():
         if len(idx) < 2:
             continue
         top = min(idx, key=lambda i: (-_num(out[i].get("best_identity_pct")), rank[i]))
         for i in idx:
-            if i == top:
-                continue
-            weaker_by = _num(out[top].get("best_identity_pct")) - _num(out[i].get("best_identity_pct"))
-            modular = is_modular(out[i]) or is_modular(out[top])
-            out_of_order = abs(rank[i] - rank[top]) > 1 and not modular
-            if weaker_by > SHARE_MAX_GAP or out_of_order:
+            if i != top:
                 out[i]["status"] = SHARED_STATUS
                 out[i]["shared_protein"] = pid
                 out[i]["shared_stronger_gene"] = _gene_label(out[top])

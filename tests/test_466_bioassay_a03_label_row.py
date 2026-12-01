@@ -17,7 +17,7 @@ SRC = (ROOT / "tools" / "bioassay_a03.R").read_text()
 
 def test_low_row_is_not_repelled():
     assert 'y<12, strain, "")' not in SRC          # the old repelled bottom layer is gone
-    assert SRC.count("geom_text_repel") == 1       # only the upper labels are still repelled
+    assert SRC.count("geom_text_repel") - SRC.count("if(label_uncrowded) ggrepel::geom_text_repel") == 1       # only the upper labels are still repelled
     assert "a04_label_column" in SRC
 
 

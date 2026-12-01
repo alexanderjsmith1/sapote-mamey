@@ -11,7 +11,7 @@ A query with a low best-edge LWR has its placement mass spread over several bran
 NEIGHBOURHOOD is the result, not the single edge. Reporting the figure without this table lets a
 reader over-read a tip position. Judgment deferred.
 """
-import sys, os, json, csv, re
+import sys, os, json, csv, re, statistics
 
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -80,7 +80,7 @@ def main():
                     "pendant_is_epang_default", "nearest_reference", "patristic_distance"])
         w.writerows(rows)
     lw = sorted(float(r[4]) for r in rows)
-    emit(str(f'[support] {len(rows)} queries -> {outp}'), str(f'  best-edge LWR: min={lw[0]:.3f} median={lw[len(lw) // 2]:.3f} max={lw[-1]:.3f}; {sum((1 for x in lw if x < 0.5))} of {len(lw)} below 0.5 (mass spread over several edges)'), sep="\n")
+    emit(str(f'[support] {len(rows)} queries -> {outp}'), str(f'  best-edge LWR: min={lw[0]:.3f} median={statistics.median(lw):.3f} max={lw[-1]:.3f}; {sum((1 for x in lw if x < 0.5))} of {len(lw)} below 0.5 (mass spread over several edges)'), sep="\n")
     nd = sum(1 for r in rows if r[8] == "YES")
     if nd: emit(f"  {nd} of {len(rows)} queries carry EPA-ng's DEFAULT pendant length (0.105360516): "
                  f"their drawn branch length is a placeholder, not an estimate")
@@ -88,7 +88,7 @@ def main():
     emit(f"  nearest reference named for {nn} of {len(rows)} queries"
           + ("" if nn == len(rows) else "  <-- check the neighborhoods file join"))
     cov = sorted(float(r[3]) for r in rows if r[3])
-    if cov: emit(f"  coverage: min={cov[0]:.1f}% median={cov[len(cov)//2]:.1f}% max={cov[-1]:.1f}%")
+    if cov: emit(f"  coverage: min={cov[0]:.1f}% median={statistics.median(cov):.1f}% max={cov[-1]:.1f}%")
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ Usage: python tools/build_thesis_vignettes.py --banked-dir cohort --out thesis_v
 import os as _os, sys as _sys  # v9.7.407: resolve the tools-local emitter from any cwd
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from _console import emit  # noqa: E402
-import argparse, os, json, sys
+import argparse, os, json, statistics, sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # bundle root, for mamey
 from mamey.class_architecture import with_family_labels  # noqa: E402  antiSMASH families for groupings; products stay types
 
@@ -74,7 +74,7 @@ def size_context(sid,bid,bgcs):
     if not tgt: return None
     cls=primary(tgt); sz=tgt.get('length_kb') or 0
     dist=sorted([(b.get('length_kb') or 0) for b in bgcs if primary(b)==cls])
-    med=dist[len(dist)//2] if dist else 0
+    med=statistics.median(dist) if dist else 0  # the upper middle value overstated an even-n median
     pct=round(100*sum(1 for x in dist if x<=sz)/len(dist)) if dist else 0
     return {'class':cls,'size':sz,'median':med,'pct':pct,'edge':tgt.get('edge_status',''),'anchor':tgt.get('closest_kcb_product','')}
 

@@ -76,7 +76,7 @@ def contained_output_path(outdir: str | Path, label: str, suffix: str = "",
 
 
 class OutputInsideBundle(ValueError):
-    """Raised when an output ROOT resolves inside the sealed code bundle the tool runs from."""
+    """Raised when an output ROOT resolves inside the tool's code bundle or complete code overlay."""
 
 
 def running_bundle_root(module_file: str | Path) -> Path | None:
@@ -105,13 +105,26 @@ def assert_output_outside_bundle(path: str | Path, module_file: str | Path,
     directory). If the tool is not running from a recognizable bundle, nothing is protected and
     ``path`` is returned unchanged.
     """
-    bundle = running_bundle_root(module_file)
-    if bundle is None:
+    roots = []
+    physical = running_bundle_root(module_file)
+    if physical is not None:
+        roots.append(physical)
+    # Follow the invoked file's directory ancestry before following its leaf symlink.
+    # A complete overlay is code too; a stray marker alone in a workspace is not enough.
+    for ancestor in Path(module_file).absolute().parents:
+        if ((ancestor / 'BUILD_STAMP.txt').is_file() and (ancestor / 'pyproject.toml').is_file()
+                and (ancestor / 'mamey').is_dir()):
+            apparent = ancestor.resolve()
+            if apparent not in roots:
+                roots.append(apparent)
+            break
+    if not roots:
         return Path(path)
     out = Path(path).resolve()
-    if out == bundle or bundle in out.parents:
-        raise OutputInsideBundle(
-            f"OUTPUT_INSIDE_BUNDLE: refusing to write {kind} inside the code bundle ({bundle}). "
-            f"Set SAPOTE_WORKSPACE_ROOT to your workspace root, or pass an explicit path outside the "
-            f"bundle. Resolved: {out}")
+    for bundle in roots:
+        if out == bundle or bundle in out.parents:
+            raise OutputInsideBundle(
+                f"OUTPUT_INSIDE_BUNDLE: refusing to write {kind} inside the code bundle ({bundle}). "
+                f"Set SAPOTE_WORKSPACE_ROOT to your workspace root, or pass an explicit path outside the "
+                f"bundle. Resolved: {out}")
     return Path(path)

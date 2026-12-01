@@ -53,7 +53,7 @@ def test_location_column_names_contig_shared_protein_and_split():
     t = gt.table_rows(rows, splits, core, {"q1": "Beta-ketoacyl synthase"}, {"r1": "ketosynthase"})
     loc = [r["Location"] for r in t]
     assert loc[0] == "BGC007, NODE_1 (core)"
-    assert loc[1] == "BGC007, NODE_1 (core); same protein as r1"
+    assert loc[1] == "matched more strongly to r1; not counted here"   # ruling 837: a shared protein counts once
     assert loc[2] == "NODE_1, same contig, outside the region; single gene"
     assert loc[3] == "NODE_5, no antiSMASH region, other contig; paralog family"
     assert loc[4] == "split across NODE_8 + BGC002, NODE_9"   # a CLEAR split row names its two pieces, as the map does
@@ -100,7 +100,7 @@ def test_shared_protein_primary_is_the_reciprocal_best_row():
             {"reference_gene": "2", "name": "narA", "status": "PRESENT_IN_CORE", "best_locus": "c94_18", "best_protein": "q",
              "best_len_aa": "3050", "best_contig": "NODE_94_length_9", "best_identity_pct": "75.1", "reciprocal_best": "True"}]
     t = gt.table_rows(rows, [], "T / NODE_94_length_9 / region001 / BGC050", {}, {})
-    assert [r["Location"] for r in t] == ["BGC050, NODE_94 (core); same protein as narA", "BGC050, NODE_94 (core)"]
+    assert [r["Location"] for r in t] == ["matched more strongly to narA; not counted here", "BGC050, NODE_94 (core)"]   # ruling 837
 
 
 def test_a_core_gene_that_crosses_the_region_edge_says_so():

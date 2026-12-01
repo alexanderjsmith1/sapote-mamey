@@ -39,11 +39,12 @@ def _draw(tmp_path, proteins):
 
 
 def test_a_shared_protein_draws_one_dashed_band_and_says_so(tmp_path):
-    # q1 is the best match of abcA (80%) and also matches the adjacent abcB (72%), which ruling 696 keeps
+    # q1 is the best match of abcA (80%) and also matches the adjacent abcB (72%). Ruling 696 kept both; ruling 837
+    # counts the protein once, so abcB is not counted and no dashed band is drawn.
     res = _draw(tmp_path, ["q1", "q1", "q2", "q3"])
-    assert res["dashed_links"] == 1
-    assert res["footnote"].count(SENTENCE) == 1
-    assert res["footnote"].startswith("4 of 4 reference genes")   # counts are unchanged
+    assert res["dashed_links"] == 0
+    assert res["footnote"].count(SENTENCE) == 0
+    assert res["footnote"].startswith("3 of 4 reference genes")
 
 
 def test_no_shared_protein_draws_no_dashed_band(tmp_path):

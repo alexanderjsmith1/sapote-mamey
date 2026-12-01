@@ -475,6 +475,8 @@ def analyse_region(label, prots, regions, core, reference, ref_name, source, out
             rendered = None
             receipt["map_hold"] = str(exc)
             (out / "gap_rescue_receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+        if isinstance(rendered, dict) and "ribbons" in rendered:
+            write_ribbon_record(out, rendered, receipt)
         if isinstance(rendered, dict) and "print_width_in" in rendered:
             receipt["map_print"] = {k: rendered[k] for k in ("print_width_in", "saved_width_in", "min_font_pt",
                                                              "text_overlaps", "labels_omitted", "shrink_level")}
@@ -613,8 +615,10 @@ def redraw(folder: Path, prots, regions, label, mibig_dir: Path, out: Path | Non
                           **({"ref_gecco": ref_gecco} if ref_gecco else {}),
                           **({"draw_all_accepted": True} if draw_all_accepted else {}),
                           **({"face_split_gene": face_split_gene} if face_split_gene is not None else {}))
+    if "ribbons" in drawn:
+        write_ribbon_record(out, drawn, receipt)
     if "split_gaps" in drawn:
-        fields = ("segments", "split_gaps", "split_layout_override", "split_genes_without_own_gap_marker")
+        fields = ("segments", "split_gaps", "split_layout_override", "split_genes_without_own_gap_marker", "crop_boxes_px")
         (out / "map_layout.json").write_text(json.dumps({field: drawn[field] for field in fields}, indent=2) + "\n")
     if ref_gecco:   # what the reference GECCO track drew and how the GECCO genes bound to the reference genes
         (out / "gecco_reference_track.json").write_text(json.dumps(drawn.get("ref_gecco", {}), indent=1) + "\n")
@@ -641,6 +645,17 @@ def redraw(folder: Path, prots, regions, label, mibig_dir: Path, out: Path | Non
                   "source_bindings": named_sources}
         (out / "named_contig_review.json").write_text(json.dumps(review, indent=2) + "\n")
     return drawn
+
+
+def write_ribbon_record(out, drawn: dict, receipt: dict) -> None:
+    """map_ribbons.json beside the map: every ribbon drawn (reference gene, isolate protein, identity, solid or dashed
+    band) and the counts, with the receipt's shared_weaker_match (matches the shared-protein rule removed before
+    drawing). A figure that redraws a map can report what changed without re-running the renderer."""
+    from gap_rescue_locus_map import ribbon_summary
+    rec = {"core": receipt.get("core", ""), "reference": receipt.get("reference", ""),
+           "counts": dict(ribbon_summary(drawn["ribbons"]), shared_weaker_match=int(receipt.get("shared_weaker_match") or 0)),
+           "ribbons": drawn["ribbons"]}
+    (Path(out) / "map_ribbons.json").write_text(json.dumps(rec, indent=1) + "\n")
 
 
 def resolve_reference(folder, receipt: dict, mibig_dir=None, given=None) -> Path:

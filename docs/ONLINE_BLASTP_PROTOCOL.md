@@ -16,6 +16,34 @@ check the result. Run every command from the bundle root. Setup is in the
 | Runner summary files | `tools/ingest_blastp_rollups.py` |
 | A question: what is already loaded? | `blastp-status` |
 
+## Stage identified fleet queries offline
+
+For the `tools/blastp_crawl/nr_rid_runner.py` fleet route, prepare queries with
+`tools/blastp_crawl/stage_bgc_queries.py`. This is a local staging operation; it
+does not submit sequences or contact NCBI. Start with its default report-only mode:
+
+```bash
+python tools/blastp_crawl/stage_bgc_queries.py --zip inputs/EXAMPLE.zip \
+  --strain EXAMPLE --out /absolute/path/to/new-query-queue
+```
+
+Check the selected strain, source ZIP, loci and BGC assignments, then add `--write`
+to write one protein per FASTA file and `STAGED_<strain>.tsv`. The output must be
+outside the bundle; existing query files are refused. The default selection is
+every region CDS; `--gene-kind` narrows it to one antiSMASH gene kind.
+
+Deflines carry `strain|BGC|gene=...|node=<full contig>|region=...|aa=...`.
+The BGC alias comes from the engine parser, not the region number. For an
+explicitly assigned outside-region locus supplied through `--loci`, preserve
+the absence of a region; do not invent one. Retain the staging manifest with
+the query files and verify the runner recognizes the strain prefix.
+
+When a separately authorized fleet run starts, a missing BGC prefix produces a
+warning by default. Set `RID_REQUIRE_BGC_PREFIX=1` in that runner's environment
+to refuse such a run before submission. This is an opt-in refusal; the staging
+card does not change existing lanes to strict mode. Query staging itself grants
+no permission to submit sequences, restart a lane or load results.
+
 ## Databases and channels
 
 - **nr** is NCBI's non-redundant protein database.
@@ -307,6 +335,29 @@ evidence channels separately.
 A missing package folder or manifest returns `BLASTP_STATUS_PACKAGE_NOT_FOUND`.
 An unreadable or obstructed overlay returns `BLASTP_OVERLAY_READ_HOLD`. Both
 refusals exit 2. A successful inventory, including an absent overlay, exits 0.
+
+## Check coverage BGC by BGC: blastp_bgc_coverage.py
+
+`blastp-status` and the store's `bgc_coverage` view count the genes that have query rows. A BGC that was
+never searched, or only half searched, can look complete there. This tool counts against the antiSMASH
+regions instead: every CDS of every region file is one gene.
+
+```bash
+python tools/blastp_bgc_coverage.py --zip inputs/EXAMPLE.zip --store $HOME/mamey-work/EXAMPLE/EXAMPLE-hits.db \
+  [--query-index QUERY_INDEX.tsv] [--lanes <folder of runner lanes>] [--plot] --out $HOME/mamey-work/EXAMPLE/bgc_coverage
+```
+
+`--zip` can be repeated, one per strain; the strain is the ZIP name. The store is opened read-only. A
+store row counts for a gene only when it binds to that gene's protein: by protein SHA-256 from the
+[query index](#check-protein-bindings), or by the same locus tag and a length within 1 aa (the store's
+length, or the index's when the store has none). A row with neither is counted as `tag_only`, because
+locus tags are numbered per antiSMASH run. With `--lanes`, each gene without a ClusteredNR hit is
+marked as fetched with no hit, waiting at NCBI, queued, or not staged.
+
+It writes `BLASTP_BGC_COVERAGE.tsv` (one row per BGC), `BLASTP_BGC_GENES.tsv` (one row per gene),
+`BLASTP_BGC_STRAINS.tsv` and `RECEIPT.json` to a new `--out`. `--plot` adds one figure per strain
+with one bar per BGC, leaving out pure-saccharide regions as the figure policy requires. A search with
+no hit is a measurement state, not evidence of novelty.
 
 ## Check protein bindings
 

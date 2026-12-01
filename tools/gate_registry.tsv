@@ -94,3 +94,4 @@ synthetic_id_registry_guard	WIRED	Explicit registry/list/guard admission: releas
 verify_export_registry	WIRED	Explicit bound registry preflight invoked by tools/make_public_tier.sh; selection forwarded from release_cut.sh; existing export-preflight regression tests.
 identifier_source_roles	WIRED	shared source/staged test-role audit; make_public_tier.sh and exact source-role controls
 standalone_delivery_audit	WIRED	read-only static HTML/SVG/CSS delivery audit exercised by tests/test_standalone_delivery_audit.py; exit 0 = PASS_STATIC_CONTRACT, never ship approval
+thesis_identity_check	WIRED	first-mention four-part identity check exercised by tests/test_467_bound_first_mentions.py; operator CLI on thesis text

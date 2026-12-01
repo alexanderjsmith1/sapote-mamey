@@ -321,8 +321,9 @@ def test_single_clnr_runner_csv_is_discovered_and_suffix_binds_channel(tmp_path)
         row = con.execute(
             "SELECT gene, channel, subject_db, source_file FROM hits"
         ).fetchone()
+    # The comma-bearing defline-style gene survives the CSV and is stored as its locus tag (card 467 ingest fix).
     assert row[:3] == (
-        "SYNTH-001__BGC001__ctg1_9 aa=101, note=comma-safe",
+        "ctg1_9",
         "ncbi_clustered_nr",
         "nr_cluster_seq",
     )

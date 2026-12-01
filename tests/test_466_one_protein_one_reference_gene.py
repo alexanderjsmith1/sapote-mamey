@@ -1,8 +1,8 @@
-"""Ruling 696: one isolate protein stands for one reference gene (tools/gap_rescue_shared_protein.py).
+"""Ruling 696 tests, updated for ruling 837 (tools/gap_rescue_shared_protein.py).
 
-When one protein is the best core match of several reference genes, the strongest keeps it. Another row is dropped
-(SHARED_WEAKER_MATCH) when it is more than 15 identity points weaker, or when its reference gene is not adjacent to the
-strongest one's. The order test is waived for modular PKS and NRPS genes. Counts, the gene table and the ribbons agree.
+Ruling 837 replaces the 15-point, order and modular tests of ruling 696: when one protein is the best match of several
+reference genes, the strongest keeps it and every other row is dropped (SHARED_WEAKER_MATCH). Tests whose ruling 696
+expectation was "kept" now expect "dropped". Counts, the gene table and the ribbons still agree.
 """
 import importlib.util
 import sys
@@ -42,9 +42,9 @@ def test_tomaymycin_like_out_of_order_weak_match_is_dropped():
     assert dropped["shared_protein"] == "p2" and dropped["shared_stronger_gene"] == "tomD"
 
 
-def test_adjacent_duplicate_within_15_points_is_kept():
+def test_adjacent_duplicate_within_15_points_is_dropped_under_837():
     got = _apply([_row(1, "a", "p1", 60), _row(2, "b", "p1", 50), _row(3, "c", "p2", 70)])
-    assert got == {"a": "PRESENT_IN_CORE", "b": "PRESENT_IN_CORE", "c": "PRESENT_IN_CORE"}
+    assert got == {"a": "PRESENT_IN_CORE", "b": sp.SHARED_STATUS, "c": "PRESENT_IN_CORE"}
 
 
 def test_adjacent_duplicate_more_than_15_points_weaker_is_dropped():
@@ -54,18 +54,17 @@ def test_adjacent_duplicate_more_than_15_points_weaker_is_dropped():
 
 def test_tie_goes_to_the_earlier_reference_gene():
     got = _apply([_row(1, "a", "p1", 55), _row(2, "b", "p1", 55)])
-    assert got == {"a": "PRESENT_IN_CORE", "b": "PRESENT_IN_CORE"}
+    assert got == {"a": "PRESENT_IN_CORE", "b": sp.SHARED_STATUS}
     got = _apply([_row(1, "a", "p1", 55), _row(2, "x", "p9", 50), _row(3, "b", "p1", 55)])
     assert got["b"] == sp.SHARED_STATUS and got["a"] == "PRESENT_IN_CORE"
 
 
-def test_non_adjacent_modular_pks_pair_within_15_points_is_kept():
+def test_non_adjacent_modular_pks_pair_within_15_points_is_dropped_under_837():
     rows = [_row(1, "pksA", "p1", 60, modular=True), _row(2, "x", "p2", 70), _row(3, "y", "p3", 70),
             _row(4, "pksB", "p1", 52, modular=True)]
-    assert _apply(rows)["pksB"] == "PRESENT_IN_CORE"
-    # one modular side is enough, also by kind or product
+    assert _apply(rows)["pksB"] == sp.SHARED_STATUS
     rows[3] = _row(4, "pksB", "p1", 52, product="non-ribosomal peptide synthetase")
-    assert _apply(rows)["pksB"] == "PRESENT_IN_CORE"
+    assert _apply(rows)["pksB"] == sp.SHARED_STATUS
 
 
 def test_non_adjacent_non_modular_pair_within_15_points_is_dropped():
@@ -79,12 +78,12 @@ def test_modular_pair_more_than_15_points_apart_is_dropped():
     assert _apply(rows)["pksB"] == sp.SHARED_STATUS
 
 
-def test_only_core_rows_and_idempotent_and_input_untouched():
+def test_found_rows_anywhere_count_once_and_idempotent_and_input_untouched():
     rows = [_row(1, "a", "p1", 60), _row(2, "x", "p2", 70), _row(3, "y", "p3", 70),
-            _row(4, "b", "p1", 30, status="MISSING_FOUND_CLEAR")]
+            _row(4, "b", "p1", 30, status="MISSING_FOUND_CLEAR"), _row(5, "z", "p5", 40, status="MISSING_NOT_FOUND")]
     before = [dict(r) for r in rows]
     once = sp.apply_one_protein_one_reference_gene(rows)
-    assert rows == before and all(r["status"] == b["status"] for r, b in zip(once, before))
+    assert rows == before and once[3]["status"] == sp.SHARED_STATUS and once[4]["status"] == "MISSING_NOT_FOUND"
     rows[3]["status"] = "PRESENT_IN_CORE"
     once = sp.apply_one_protein_one_reference_gene(rows)
     twice = sp.apply_one_protein_one_reference_gene(once)

@@ -1,6 +1,6 @@
 # Plan a Sapote–Mamey result
 
-**Version:** v9.7.466 | **Bundle:** sapote-mamey-v9.7.466
+**Version:** v9.7.467 | **Bundle:** sapote-mamey-v9.7.467
 
 Choose the result you need, then use its maintained guide. If you already have a package,
 read it before requesting another extraction. Keep the input path, question, permitted

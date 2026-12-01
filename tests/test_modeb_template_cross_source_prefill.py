@@ -152,7 +152,7 @@ def test_neighbourhood_body_reads_clusterblast(tmp_path):
     facts["_pkg"] = str(focal)
     body = em._body_25_neighbourhood(facts)
     assert "| BGC032 | region001 | terpene |" in body
-    assert "| NZ_REF1 | Ref genome one | 2 of 2 | 90 |" in body
+    assert "| NZ_REF1 | Ref genome one | 2 of 2 | 85 |" in body   # true median of 90 and 80
 
 
 def test_batch_filenames_carry_all_four_identity_fields(tmp_path):

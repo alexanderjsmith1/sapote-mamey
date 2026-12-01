@@ -7,7 +7,7 @@ Terms are defined in the [glossary](Glossary.md).
 To run the pipeline first, follow [the first-run recipe](../docs/reader/01_FIRST_RUN.md).
 To read a results table, see [reading your results](../docs/READING_YOUR_RESULTS.md).
 
-*Current to bundle v9.7.466 / engine Mamey 1.9.182.*
+*Current to bundle v9.7.467 / engine Mamey 1.9.183.*
 
 ## Contents
 
@@ -473,4 +473,4 @@ For the parser and test internals behind these answers, see the [Encyclopedia](.
 
 ---
 
-*Sapote–Mamey Concepts Q&A · current to bundle v9.7.466 / engine Mamey 1.9.182.*
+*Sapote–Mamey Concepts Q&A · current to bundle v9.7.467 / engine Mamey 1.9.183.*

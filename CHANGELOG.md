@@ -1,3 +1,20 @@
+# v9.7.467 — unsealed cut candidate · build 20261130v97467a
+
+Build 20261130v97467a; engine 1.9.183.
+
+Builds on the sealed v9.7.466 (CODE zip, build 20261124v97466a). The engine moves to 1.9.183 because some values that Mode B tables print change. Scores, ranks and evidence values do not change (docs/ENGINE_LINEAGE.md).
+
+- **Thesis numbers.** `tools/thesis_gene_counts.py` reads a map's saved gene-table counts, receipt and gene table and reports the saved counts, split genes included. It refuses a map whose files disagree. `tools/thesis_identity_check.py` holds a BGC first mention that is not the full strain / node / region / BGC form. In a one-strain passage it allows the short alias after the full first mention.
+- **True medians.** The intake batch report, lead-board summary, majority read, Mode B gene ClusterBlast and neighbourhood tables, placement support table and thesis vignettes print the true median, where they printed the upper middle value for even counts. In Mode B tables a missing percentage stays blank.
+- **Gap-rescue maps and locus figures.** One isolate protein counts once (ruling 837). Each map records the ribbons it drew. Locus figure pages come out as one PDF per page with a QC manifest. `tools/study_workflow_graph.py` draws the branching study-design flow chart with a locus-map panel.
+- **Other figures.** Region protein boxes are drawn on top of the points. Bioassay A03 and A04 scatters can label points until labels would collide. `caption_guard` has opt-in style hints for per-panel counts, breaks inside sentences and typed hyphen lists. `tools/figure_image_bindings.py` matches the images in a Word document to a figure registry by exact bytes.
+- **BLASTp.** ClusteredNR searches still waiting are checked every 6 hours. `tools/blastp_crawl/stage_bgc_queries.py` stages queries by strain, BGC, node and gene, and holds conflicting identities. The runner uses natural file order, picks up new query files without a restart and gives length-parked proteins a way back. With `RID_REQUIRE_BGC_PREFIX=1` a query without the `strain|BGC|` prefix refuses the run at start and is parked during a run; the start check counts only queries to send, and a fixed query leaves its park. Ingest takes the gene, BGC and length from the lane ledger and holds rows whose identities disagree.
+- **DIAMOND and CheckM2.** DIAMOND work files go where the caller says, a search stops when the disk is under 5 GB free, and capped queries are reported. `tools/checkm2_run.py` checks the CheckM2 environment (CheckM2 1.1.0, scikit-learn 1.6.1, a short temporary folder with no spaces, free disk) and runs CheckM2 with the fork start method that macOS needs.
+- **Safety.** A tool run through a code overlay cannot write inside that overlay. A bundled outgroup registry reached through a symlink stays labelled as the bundled reference. On macOS a denied process-monitor call no longer stops the intake engine.
+- **Cards.** `tools/patch_packet_preflight.py` checks a patch card's format before it is sent.
+- **Docs.** Offline BLASTp staging steps are in the BLASTp protocol, and gap-rescue drawing records are in the figure guide.
+- **Tests.** The type-mark test reads PDF text the same way on Linux and macOS.
+
 # v9.7.466 — unsealed cut candidate · build 20261124v97466a
 
 Build 20261124v97466a; engine 1.9.182.
