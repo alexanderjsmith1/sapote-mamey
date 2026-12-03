@@ -4,6 +4,10 @@
 No source edits, field refresh, caption renumbering, biology, or figure validation.
 The manifest supplies sources, chapter scopes, optional DOCX mirrors and a named
 native paper_reference_audit.py reader. Exact label keys retain type and scope.
+Opt-in figure labels (--figures, or "figures": true in the manifest) account
+"Figure"/"Fig." citations against figure captions the same way. A citation with
+a panel letter (4.2b) resolves to its own panel caption, else to the figure (4.2).
+The receipt lists defined tables and figures that nothing in scope cites.
 """
 import argparse
 import collections
@@ -30,6 +34,12 @@ CONTINUE = re.compile(r"\s*(,\s*(?:and\s+)?|and\s+|[–-]\s*)(" + TOKEN + r")" +
 CAPTION = re.compile(r"^\s*(?:#{1,6}\s+)?Table\s+(" + TOKEN + r")[.:](?:\s|$)")
 DATA = re.compile(r"\bData\s+(S?\d+\.[A-Za-z]+)\b")
 SHEET = re.compile(r"\bsheets?\s+(S?\d+\.[A-Za-z]\d+)\b", re.I)
+FIG_WORD = r"\b(?:Figures?|Figs?\.?)\s+"
+FIGURE = re.compile(FIG_WORD + r"(" + TOKEN + r")[a-z]?" + BOUNDARY)
+RAW_FIGURE = re.compile(FIG_WORD + r"(S?\d[0-9A-Za-z]*(?:\.[0-9A-Za-z]+)*)")
+FIG_CONTINUE = re.compile(r"\s*(,\s*(?:and\s+)?|and\s+|[–-]\s*)(" + TOKEN + r")[a-z]?" + BOUNDARY)
+FIG_CAPTION = re.compile(r"^\s*(?:#{1,6}\s+)?(?:Figure|Fig\.)\s+(" + TOKEN + r")[a-z]?[.:](?:\s|$)")
+PANEL = re.compile(r"(?<=\d)[a-z]$")
 
 
 def sha(path):
@@ -69,29 +79,35 @@ def range_labels(first, last):
     return [a[1] + str(i).zfill(width) for i in range(start, stop + 1)]
 
 
-def scan_rows(rows, document_id, scope):
+def scan_rows(rows, document_id, scope, figures=False):
     events, holds = [], []
+    specs = [("Table", TABLE, RAW_TABLE, CONTINUE, CAPTION, TOKEN)]
+    if figures:
+        specs.append(("Figure", FIGURE, RAW_FIGURE, FIG_CONTINUE, FIG_CAPTION, TOKEN + r"[a-z]?"))
     for row in rows:
         text, location = row["text"], row["location"]
-        cap = CAPTION.match(text)
-        for raw in RAW_TABLE.finditer(text):
-            if not re.fullmatch(TOKEN, raw[1]):
-                holds.append({"document_id": document_id, "location": location, "code": "TABLE_LABEL_PARSE_HOLD", "detail": raw[1]})
-        for hit in TABLE.finditer(text):
-            labels, pos = [hit[1]], hit.end()
-            while True:
-                nxt = CONTINUE.match(text, pos)
-                if not nxt: break
-                if nxt[1].strip().startswith(("-", "–")):
-                    try: labels[-1:] = range_labels(labels[-1], nxt[2])
-                    except ValueError as e:
-                        holds.append({"document_id": document_id, "location": location, "code": "RANGE_PARSE_HOLD", "detail": str(e)})
-                else: labels.append(nxt[2])
-                pos = nxt.end()
-            for i, label in enumerate(labels):
-                events.append({"document_id": document_id, "scope": scope, "location": location,
-                               "kind": "Table", "label": label,
-                               "role": "definition" if cap and cap.start() <= hit.start() < cap.end() and i == 0 else "citation"})
+        for kind, cite, raw_re, cont, caption, valid in specs:
+            cap = caption.match(text)
+            for raw in raw_re.finditer(text):
+                if not re.fullmatch(valid, raw[1]):
+                    holds.append({"document_id": document_id, "location": location, "code": kind.upper() + "_LABEL_PARSE_HOLD", "detail": raw[1]})
+            # Figure range ends drop a panel letter (Figures 3a-3c -> 3); labels stay as written.
+            norm = (lambda x: PANEL.sub("", x)) if kind == "Figure" else (lambda x: x)
+            for hit in cite.finditer(text):
+                labels, pos = [hit[1]], hit.end()
+                while True:
+                    nxt = cont.match(text, pos)
+                    if not nxt: break
+                    if nxt[1].strip().startswith(("-", "–")):
+                        try: labels[-1:] = range_labels(norm(labels[-1]), norm(nxt[2]))
+                        except ValueError as e:
+                            holds.append({"document_id": document_id, "location": location, "code": "RANGE_PARSE_HOLD", "detail": str(e)})
+                    else: labels.append(nxt[2])
+                    pos = nxt.end()
+                for i, label in enumerate(labels):
+                    events.append({"document_id": document_id, "scope": scope, "location": location,
+                                   "kind": kind, "label": label,
+                                   "role": "definition" if cap and cap.start() <= hit.start() < cap.end() and i == 0 else "citation"})
         for hit in DATA.finditer(text):
             events.append({"document_id": document_id, "scope": scope, "location": location, "kind": "Data", "label": hit[1], "role": "resource_citation"})
         for hit in SHEET.finditer(text):
@@ -108,8 +124,10 @@ def resolve(events, resources=None):
     results = []
     for e in events:
         row = dict(e)
-        if e["kind"] == "Table":
-            targets = defs[(e["scope"], "Table", e["label"])]
+        if e["kind"] in ("Table", "Figure"):
+            targets = defs[(e["scope"], e["kind"], e["label"])]
+            if not targets and e["kind"] == "Figure" and e["role"] == "citation":
+                targets = defs[(e["scope"], "Figure", PANEL.sub("", e["label"]))]  # 4.2b -> Figure 4.2
             if len(targets) > 1: status = "DUPLICATE_DEFINITION_HOLD"
             elif targets: status = "DEFINED" if e["role"] == "definition" else "RESOLVED"
             elif "." not in e["label"]: status = "UNSCOPED_LABEL_HOLD"
@@ -128,6 +146,21 @@ def resolve(events, resources=None):
     return results
 
 
+def uncited_definitions(events):
+    """Captions with no citation of the same kind and label in the same scope."""
+    cited = set()
+    for e in events:
+        if e["role"] == "citation":
+            cited.add((e["scope"], e["kind"], e["label"]))
+            if e["kind"] == "Figure":
+                cited.add((e["scope"], "Figure", PANEL.sub("", e["label"])))
+    def is_cited(e):
+        if (e["scope"], e["kind"], e["label"]) in cited: return True
+        return e["kind"] == "Figure" and (e["scope"], "Figure", PANEL.sub("", e["label"])) in cited
+    return [{k: e[k] for k in ("document_id", "scope", "location", "kind", "label")}
+            for e in events if e["role"] == "definition" and not is_cited(e)]
+
+
 def workbook_sheets(path):
     with zipfile.ZipFile(path) as z:
         if z.namelist().count("xl/workbook.xml") != 1: raise ValueError("ambiguous/missing workbook XML")
@@ -142,7 +175,8 @@ def workbook_sheets(path):
     return names, hashlib.sha256(raw).hexdigest()
 
 
-def audit_manifest(manifest):
+def audit_manifest(manifest, figures=None):
+    figures = bool(manifest.get("figures", False)) if figures is None else bool(figures)
     bindings, events, holds, mirrors = [], [], [], []
     owner = None
     if manifest.get("docx_reader"):
@@ -156,13 +190,13 @@ def audit_manifest(manifest):
         source_bytes = path.read_bytes()
         source_hash = hashlib.sha256(source_bytes).hexdigest()
         rows = visible_md(source_bytes.decode("utf-8"))
-        current, found = scan_rows(rows, doc["id"], doc["scope"])
+        current, found = scan_rows(rows, doc["id"], doc["scope"], figures)
         events.extend(current); holds.extend(found)
         bindings.append({"role": "primary_markdown", "document_id": doc["id"], "path": str(path.resolve()), "sha256": source_hash, "bytes": len(source_bytes)})
         for mirror in doc.get("docx_mirrors", []):
             if owner is None: raise ValueError("DOCX mirror needs explicit native reader")
             paras, native_holds, receipt = owner.read_docx(Path(mirror), doc["scope"])
-            seen, parsed_holds = scan_rows(paras, doc["id"], doc["scope"])
+            seen, parsed_holds = scan_rows(paras, doc["id"], doc["scope"], figures)
             # Full token multisets and definition roles must survive compilation;
             # normal typography and line wrapping do not affect this comparison.
             key = lambda e: (e["kind"], e["label"], e["role"])
@@ -186,10 +220,18 @@ def audit_manifest(manifest):
         bindings.append({"role": "workbook_metadata_source", "path": str(path.resolve()), "sha256": before, "bytes": path.stat().st_size})
     results = resolve(events, resources)
     counts = collections.Counter(x["status"] for x in results)
-    return {"schema": "chapter-table-crossrefs-v1", "status": "ACCOUNTED_WITH_HOLDS" if holds or any("HOLD" in x or "UNRESOLVED" in x for x in counts) or any(x["status"].endswith("HOLD") or x["native_read_holds"] or x["parser_holds"] for x in mirrors) else "ACCOUNTED",
+    result = {"schema": "chapter-table-crossrefs-v1", "status": "ACCOUNTED_WITH_HOLDS" if holds or any("HOLD" in x or "UNRESOLVED" in x for x in counts) or any(x["status"].endswith("HOLD") or x["native_read_holds"] or x["parser_holds"] for x in mirrors) else "ACCOUNTED",
             "documents": len(manifest["documents"]), "events": results, "event_status_counts": counts, "parser_holds": holds,
             "DOCX_mirrors": mirrors, "workbooks": metadata, "source_bindings": bindings,
             "limits": "Literal table labels/data resource/sheet names only in explicit corpus. Caption definitions do not prove a populated table. DOCX cached text is not refreshed/rendered. Native reader and mirror-parser holds retain ACCOUNTED_WITH_HOLDS even when token multisets match. Figures, sections, references, biology and workbook cell content not validated."}
+    if figures:
+        result["kinds"] = ["Table", "Figure"]
+        result["uncited_definitions"] = uncited_definitions(events)
+        result["limits"] = ("Literal table and figure labels/data resource/sheet names only in explicit corpus. Caption definitions do not prove a populated table or a drawn figure. "
+                            "A figure citation with one panel letter resolves to its panel caption, else to the figure caption. Uncited definitions are listed for review and do not change the status. "
+                            "DOCX cached text is not refreshed/rendered. Native reader and mirror-parser holds retain ACCOUNTED_WITH_HOLDS even when token multisets match. "
+                            "Sections, references, biology, figure content and workbook cell content not validated.")
+    return result
 
 
 def safe(value):
@@ -201,11 +243,12 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--manifest", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--figures", action="store_true", help="also account Figure/Fig. labels and list uncited captions")
     a = p.parse_args(argv)
     out = Path(a.out)
     if out.exists(): p.error("fresh output directory required; existing receipts preserved")
     manifest = json.loads(Path(a.manifest).read_text())
-    result = audit_manifest(manifest)
+    result = audit_manifest(manifest, figures=True if a.figures else None)
     result["manifest_sha256"] = sha(a.manifest)
     out.mkdir(parents=True)
     (out / "CROSSREF_AUDIT.json").write_text(json.dumps(result, indent=2) + "\n")

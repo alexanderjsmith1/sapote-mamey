@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "baseline": {
-    "bundle": "9.7.467",
-    "engine": "1.9.183",
-    "build": "20261130v97467a"
+    "bundle": "9.7.468",
+    "engine": "1.9.184",
+    "build": "20261202v97468a"
   },
   "authority": "Navigation only. Current user scope and AGENTS.md govern actions. Owning code and named machine contracts govern syntax and profiles. Candidate extensions are not release authority. Baseline identifies the selected source anchors, not execution or semantic certification of every route.",
   "routes": [

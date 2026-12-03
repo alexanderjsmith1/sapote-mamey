@@ -161,9 +161,14 @@ def _canonical_file_bytes(path: Path, package: Path, memo: dict[Path, bytes]) ->
         for row in rows:
             if row.get("phase") == "zip_package" and row.get("status") == "END" and "bytes" in row:
                 row["bytes"] = "<volatile:compressed_zip_bytes>"
+            if row.get("phase") == "manifest_write" and row.get("status") == "END" and "manifest_bytes" in row:
+                row["manifest_bytes"] = "<volatile:manifest_bytes>"  # grows with the recorded input ZIP path
         canonical = b"".join(_canonical_json_bytes(row) for row in rows)
     elif name == "manifest.json":
         payload = json.loads(raw)
+        if "input_zip" in payload:
+            # A locator for post-seal steps, so it differs by folder and machine; input_zip_sha256 binds the bytes.
+            payload["input_zip"] = "<location:input_zip>"
         for item in payload.get("files", []):
             relative = item.get("path")
             child = (package / relative).resolve() if relative else None

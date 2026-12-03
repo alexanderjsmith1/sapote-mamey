@@ -1,7 +1,7 @@
 <!-- Mirror of docs/EXTERNAL_TOOL_INVENTORY.md, made by tools/sync_wiki_mirrors.py. Edit the source, then run: python3 tools/sync_wiki_mirrors.py --apply -->
 # External tool & database inventory
 
-**Bundle v9.7.467 · engine Mamey 1.9.183 · compiled 2026-11-30**
+**Bundle v9.7.468 · engine Mamey 1.9.184 · compiled 2026-12-02**
 
 This page lists the external bioinformatics tools and reference databases the workflow depends on. Each row gives a version, the run-defining parameters and a citation. For the helper scripts shipped in `tools/`, see [the generated tools inventory](../docs/TOOLS_INVENTORY.generated.md), a different document.
 

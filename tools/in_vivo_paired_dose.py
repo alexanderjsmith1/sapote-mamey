@@ -11,6 +11,22 @@ from mamey.figure_theme import apply_theme
 import argparse,json
 
 
+def _text_family():
+    """The first installed of Arial and Liberation Sans (same character widths), else DejaVu Sans.
+
+    Matplotlib doesn't follow fontconfig's Arial-to-Liberation alias, so on Linux without Arial text was
+    set in the wider DejaVu Sans.
+    """
+    from matplotlib import font_manager
+    for family in ("Arial", "Liberation Sans"):
+        try:
+            font_manager.findfont(font_manager.FontProperties(family=family), fallback_to_default=False)
+            return family
+        except ValueError:
+            continue
+    return "DejaVu Sans"
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description='Paired-dose in-vivo screening display; no target inferred')
     p.add_argument('--data',type=Path,required=True)
@@ -28,8 +44,9 @@ def main(argv=None):
     out=output_dir(a.out)
     HERE=Path(__file__).resolve().parent
     apply_theme(plt,profile='manuscript')
-    plt.rcParams.update({"font.family": "Arial", "font.size": 8, "mathtext.fontset": "custom",
-                         "mathtext.rm": "Arial:bold", "mathtext.it": "Arial:italic:bold", "mathtext.sf": "Arial:italic"})
+    _fam = _text_family()
+    plt.rcParams.update({"font.family": _fam, "font.size": 8, "mathtext.fontset": "custom",
+                         "mathtext.rm": _fam + ":bold", "mathtext.it": _fam + ":italic:bold", "mathtext.sf": _fam + ":italic"})
     INK = "#17212E"
     GEN = {"Streptomyces": "#2E8B84", "Micromonospora": "#C0973F", "Actinomadura": "#4C78A8", "Streptosporangium": "#B07AA1"}
     palette_path=HERE.parent/'mamey/data/genus_palette.json'

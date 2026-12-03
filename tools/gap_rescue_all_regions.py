@@ -154,6 +154,7 @@ def _run_all(zip_path, label, out, mibig_dir, mibig_db=None, names=None, pfam=No
         folder = out / f"{ident.split(' / ')[3]}_vs_{Path(ref).stem}"
         rc = gdr.analyse_region(label, prots, regions, core, ref, name, source, folder, None, threads, sensitivity,
                                 mibig_db, pfam, figure, write_proteins=False, compounds=names, gene_table=gene_table,
+                                draw_all_accepted=True,
                                 **({"render_gene_table": False} if not render_gene_table else {}))
         gdr.record_inputs(folder, rc, zip_path, ref, zip_sha256)
         splits = rc["split_genes"]

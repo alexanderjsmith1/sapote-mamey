@@ -37,6 +37,22 @@ from mamey.class_architecture import with_family_labels  # noqa: E402  antiSMASH
 FRAGMENTATION_PANEL_TITLE = 'BGC count and BGC size (kb) by class:\ncorrelation with assembly fragmentation'
 
 
+def _text_family():
+    """The first installed of Arial and Liberation Sans (same character widths), else DejaVu Sans.
+
+    Matplotlib doesn't follow fontconfig's Arial-to-Liberation alias, so on Linux without Arial text was
+    set in the wider DejaVu Sans.
+    """
+    from matplotlib import font_manager
+    for family in ("Arial", "Liberation Sans"):
+        try:
+            font_manager.findfont(font_manager.FontProperties(family=family), fallback_to_default=False)
+            return family
+        except ValueError:
+            continue
+    return "DejaVu Sans"
+
+
 def _bank_reader_scope(func):
     import sys as _bank_sys
     from pathlib import Path as _BankPath
@@ -211,9 +227,10 @@ def read_table(path, value_column, scale=1.0):
 def plot_table(out_dir, sids, genus, cols, siz, unit, print_width=6.5, stem='fig_size_by_class_table'):
     """One stacked bar per strain by class at print size: 8 pt text, no title (the caption carries the reading)."""
     import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt, numpy as np
+    _fam = _text_family()
     plt.rcParams.update({'font.size': 8, 'svg.fonttype': 'none', 'pdf.fonttype': 42,
-                         'font.family': ['Arial', 'Helvetica', 'DejaVu Sans'],
-                         'mathtext.fontset': 'custom', 'mathtext.it': 'Arial:italic', 'mathtext.rm': 'Arial'})
+                         'font.family': [_fam, 'Helvetica', 'DejaVu Sans'],
+                         'mathtext.fontset': 'custom', 'mathtext.it': _fam + ':italic', 'mathtext.rm': _fam})
     fig, ax = plt.subplots(figsize=(print_width, print_width * 0.55))
     x = np.arange(len(sids)); bottom = np.zeros(len(sids))
     for i, c in enumerate(cols):

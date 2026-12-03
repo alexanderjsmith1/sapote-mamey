@@ -226,6 +226,15 @@ def _panel_deflines(path: Path) -> list[str] | None:
     return list(heads) if heads is not None else None
 
 
+def _stored_gene_key(gene: str) -> str:
+    """The gene a stored row would carry if it were ingested now: the same trimming as incoming rows."""
+    if re.search(r"(?:^|\|)gene=", gene):
+        return _locus_of(gene) or gene
+    if " " in gene or "__" in gene or "|" in gene:
+        return gene.split()[0].split("__")[-1].split("|")[-1]
+    return gene
+
+
 def _locus_of(defline: str) -> str:
     tags = re.findall(r"(?:^|\|)gene=([^|\s]*)", defline)
     if tags:
@@ -319,6 +328,12 @@ def main(argv=None) -> int:
                 "SELECT strain, channel, gene, hit_rank, COALESCE(subject_acc, ''), "
                 "bgc_id, aa_length FROM hits"):
             have[stored[:5]].add(stored[5:])
+            # A row stored before incoming genes were trimmed keeps its full query name
+            # ("<strain>|<locus>"); key it under the trimmed locus too, so the same result
+            # read again is recognised instead of stored a second time.
+            trimmed = _stored_gene_key(stored[2] or "")
+            if trimmed != stored[2]:
+                have[(stored[0], stored[1], trimmed, stored[3], stored[4])].add(stored[5:])
         ingested_source_files = {
             str(row[0]) for row in cursor.execute("SELECT DISTINCT source_file FROM hits")
         }

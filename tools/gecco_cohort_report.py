@@ -76,6 +76,22 @@ PROB_COLS = ["alkaloid_probability", "nrp_probability", "polyketide_probability"
 MIN_PT = 8
 
 
+def _text_family():
+    """The first installed of Arial and Liberation Sans (same character widths), else DejaVu Sans.
+
+    Matplotlib doesn't follow fontconfig's Arial-to-Liberation alias, so on Linux without Arial text was
+    set in the wider DejaVu Sans.
+    """
+    from matplotlib import font_manager
+    for family in ("Arial", "Liberation Sans"):
+        try:
+            font_manager.findfont(font_manager.FontProperties(family=family), fallback_to_default=False)
+            return family
+        except ValueError:
+            continue
+    return "DejaVu Sans"
+
+
 class ReportError(ValueError):
     pass
 
@@ -271,7 +287,8 @@ def fig_calls_by_genome(calls, summary, order, folder):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Patch
-    plt.rcParams.update({"font.family": "Arial", "font.size": MIN_PT, "pdf.fonttype": 42, "svg.fonttype": "none"})
+    _fam = _text_family()
+    plt.rcParams.update({"font.family": _fam, "font.size": MIN_PT, "pdf.fonttype": 42, "svg.fonttype": "none"})
     colours = _palette()
     rows = [s for grp in order for s in summary if s["group"] == grp]
     count = defaultdict(Counter)
@@ -347,8 +364,9 @@ def fig_calls_vs_references(summary, order, folder, min_refs=5, per_mb=False):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import numpy as np
-    plt.rcParams.update({"font.family": "Arial", "font.size": MIN_PT, "pdf.fonttype": 42, "svg.fonttype": "none",
-                         "mathtext.fontset": "custom", "mathtext.it": "Arial:italic", "mathtext.rm": "Arial"})   # genus names in italics
+    _fam = _text_family()
+    plt.rcParams.update({"font.family": _fam, "font.size": MIN_PT, "pdf.fonttype": 42, "svg.fonttype": "none",
+                         "mathtext.fontset": "custom", "mathtext.it": _fam + ":italic", "mathtext.rm": _fam})   # genus names in italics
     refs = defaultdict(list)
     for r in summary:
         if r["role"] == "reference" and r["genus"]:
@@ -420,7 +438,8 @@ def fig_type_vs_category(calls, folder):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    plt.rcParams.update({"font.family": "Arial", "font.size": MIN_PT, "pdf.fonttype": 42, "svg.fonttype": "none"})
+    _fam = _text_family()
+    plt.rcParams.update({"font.family": _fam, "font.size": MIN_PT, "pdf.fonttype": 42, "svg.fonttype": "none"})
     sets = [("Isolates", [c for c in calls if c["role"] == "isolate" and c["state"] == "OVERLAPS_REGION"])]
     refs = [c for c in calls if c["role"] == "reference" and c["state"] == "OVERLAPS_REGION"]
     if refs:

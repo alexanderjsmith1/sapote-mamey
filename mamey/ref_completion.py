@@ -270,6 +270,9 @@ PARTNER_WINDOW_BP, PARALOG_LIMIT, RECIPROCAL_MARGIN, NEIGHBOUR_GENES, HOUSEKEEPI
 # the reciprocal test: a find fails when its best score against the reference's compound family is below this share of
 # its best MIBiG score (PKS and NRPS modules match many clusters almost equally, so a score ratio, not a rank)
 RECIPROCAL_MIN = 0.9
+# a find set aside only for its paralog count is kept when a find that was already SUPPORTED lies within this many
+# genes on the same contig and strand, and their reference genes lie within this many positions (see partner_checks)
+COLLINEAR_GENES = 2
 # a short, named list of primary-metabolism operon markers (lysine, arginine, ribosome, tRNA charging, transcription,
 # ATP synthase, gyrase); two of these beside a find mark a housekeeping block. Extend with evidence, not by guess.
 # v9.7.451 evidence: MIBiG BGC0002362 carries housekeeping flanks, and a genome's matching blocks were called SUPPORTED:
@@ -394,7 +397,10 @@ def partner_checks(rows, prots, hits, core, ref_acc, mibig_db=None, pfam_hmm=Non
       checked for every find that is not a paralog-family member, adjacent or lone: a MIBiG entry can carry a
       housekeeping flank, and a block of matching housekeeping genes is adjacent to itself.
     Verdicts: PARALOG_FAMILY (reciprocal fails, or >= 5 paralogs), HOUSEKEEPING_CONTEXT (>= 2 housekeeping neighbours),
-    SUPPORTED (an adjacent find that is not HOUSEKEEPING_CONTEXT), SINGLE_GENE (otherwise). Without the Pfam check,
+    SUPPORTED (an adjacent find that is not HOUSEKEEPING_CONTEXT), SINGLE_GENE (otherwise). Gene order: a find set
+    aside only by the paralog count (reciprocal test not failed) becomes SUPPORTED when a find that was SUPPORTED
+    before this step lies within COLLINEAR_GENES genes on the same contig and known strand, and the two reference genes
+    lie within COLLINEAR_GENES positions. One pass: a find kept this way does not keep its neighbour. Without the Pfam check,
     SUPPORTED is adjacency alone and the summary says the check did not run. Writes the fields into rows and returns a
     summary. Nothing here changes a status; the figure draws SUPPORTED and SINGLE_GENE contigs only.
     `search` and `pfam_names` default to search_mibig and _pfam_names; `ref` (reference gene dicts) maps reference gene
@@ -454,7 +460,7 @@ def partner_checks(rows, prots, hits, core, ref_acc, mibig_db=None, pfam_hmm=Non
                   "forward_winner": {"method": "highest_identity_reference_row_per_genome_protein_from_forward_hits",
                                      "separate_search": False, "field": "reciprocal_best"},
                   "reverse_search": reverse}
-    judged = []
+    judged, count_only = [], []
     for r, key in zip(finds, keys):
         p = prots[r["best_protein"]]
         r["paralogs_in_genome"] = max(0, len(per_q.get(qid(r["reference_gene"]), set())) - 1)
@@ -471,6 +477,8 @@ def partner_checks(rows, prots, hits, core, ref_acc, mibig_db=None, pfam_hmm=Non
         fails = bool(ref_in_db and d and d["best"] and d["fam"] < RECIPROCAL_MIN * d["best"][0])
         if fails or r["paralogs_in_genome"] >= PARALOG_LIMIT:
             r["partner_verdict"] = "PARALOG_FAMILY"
+            if not fails:
+                count_only.append(r)
         else:
             r["partner_verdict"] = "SUPPORTED" if r["adjacent_finds"] else "SINGLE_GENE"
             judged.append(r)
@@ -496,9 +504,49 @@ def partner_checks(rows, prots, hits, core, ref_acc, mibig_db=None, pfam_hmm=Non
                        if o["best_protein"] != r["best_protein"] and prots[o["best_protein"]]["contig"] == p["contig"]
                        and abs(prots[o["best_protein"]]["start"] - p["start"]) <= PARTNER_WINDOW_BP):
                 r["partner_verdict"] = "SINGLE_GENE"
+    restored = _gene_order_keeps(count_only, finds, prots)
     return {"reciprocal_mibig": recip_status, "neighbour_pfam": pfam_status,
+            "paralog_count_overridden_by_gene_order": restored,
             "verdicts": dict(Counter(r["partner_verdict"] for r in finds)),
             "reciprocal_provenance": provenance}
+
+
+def _gene_order_keeps(count_only: list[dict], finds: list[dict], prots: dict) -> int:
+    """Mark SUPPORTED each find in count_only (set aside only by the paralog count) that sits within COLLINEAR_GENES
+    genes of a find already SUPPORTED, on the same contig and the same known strand, when the two reference genes lie
+    within COLLINEAR_GENES positions. Anchors are fixed before any change, so a kept find never keeps another.
+    Returns the number kept."""
+    if not count_only:
+        return 0
+
+    def strand(k):
+        s = prots[k].get("source_strand", prots[k].get("strand"))
+        return s if s in (1, -1) else None
+
+    def ref_no(r):
+        try:
+            return int(r["reference_gene"])
+        except (TypeError, ValueError):
+            return None
+
+    order = sorted(prots, key=lambda k: (str(prots[k]["contig"]), prots[k]["start"]))
+    pos = {k: i for i, k in enumerate(order)}
+    anchors = [o for o in finds if o["partner_verdict"] == "SUPPORTED"]
+    keep = []
+    for r in count_only:
+        k, n = r["best_protein"], ref_no(r)
+        if strand(k) is None or n is None:
+            continue
+        for o in anchors:
+            ok, on = o["best_protein"], ref_no(o)
+            if (ok != k and on is not None and prots[ok]["contig"] == prots[k]["contig"]
+                    and strand(ok) == strand(k) and abs(pos[ok] - pos[k]) <= COLLINEAR_GENES
+                    and abs(on - n) <= COLLINEAR_GENES):
+                keep.append(r)
+                break
+    for r in keep:
+        r["partner_verdict"] = "SUPPORTED"
+    return len(keep)
 
 
 def neighbour_ids(prots: dict, pids: Iterable[str]) -> dict[str, list[str]]:

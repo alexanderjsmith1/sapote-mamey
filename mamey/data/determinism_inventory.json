@@ -244,6 +244,7 @@
     "*_timing_breakdown.csv": ["elapsed_seconds"],
     "*_timing_breakdown.json": ["start_utc", "end_utc", "start_monotonic_ns", "end_monotonic_ns", "elapsed_seconds", "cpu_user_seconds", "cpu_system_seconds", "peak_rss_kb"],
     "*_timing_breakdown.md": ["start timestamp", "elapsed durations", "CPU and peak RSS measurements"],
-    "run_phase_receipts.jsonl": ["time", "mono_ns", "pid", "zip_package END compressed bytes"]
+    "run_phase_receipts.jsonl": ["time", "mono_ns", "pid", "zip_package END compressed bytes", "manifest_write END manifest_bytes"],
+    "manifest.json": ["input_zip (resolved source path; input_zip_sha256 is compared)"]
   }
 }

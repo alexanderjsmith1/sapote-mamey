@@ -130,6 +130,22 @@ def compose_panel(img, pieces, gap_px=20, hgap_px=30):
     return np.concatenate(rows), offsets
 
 
+def text_family() -> str:
+    """The first installed of Arial and Liberation Sans (same character widths), else DejaVu Sans.
+
+    Matplotlib doesn't follow fontconfig's Arial-to-Liberation alias, so on Linux without Arial it fell back to
+    the wider DejaVu Sans, and 8 pt labels that fit in Arial were refused as too wide.
+    """
+    from matplotlib import font_manager
+    for family in ("Arial", "Liberation Sans"):
+        try:
+            font_manager.findfont(font_manager.FontProperties(family=family), fallback_to_default=False)
+            return family
+        except ValueError:
+            continue
+    return "DejaVu Sans"
+
+
 def run(a) -> dict:
     import numpy as np
     import matplotlib
@@ -154,8 +170,9 @@ def run(a) -> dict:
             if not p.is_file():
                 raise FileNotFoundError(f"node {n['id']}: photo not found: {p}")
             inputs[n["photo"]] = sha(p)
-    plt.rcParams.update({"font.family": ["Arial", "DejaVu Sans"], "mathtext.fontset": "custom", "mathtext.rm": "Arial:bold",
-                         "mathtext.it": "Arial:italic:bold", "mathtext.bf": "Arial:bold", "pdf.fonttype": 42})
+    fam = text_family()
+    plt.rcParams.update({"font.family": [fam, "DejaVu Sans"], "mathtext.fontset": "custom", "mathtext.rm": f"{fam}:bold",
+                         "mathtext.it": f"{fam}:italic:bold", "mathtext.bf": f"{fam}:bold", "pdf.fonttype": 42})
     W, H = a.width, a.height
     fig = plt.figure(figsize=(W, H)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, W); ax.set_ylim(0, H); ax.axis("off"); ax.set_aspect("equal")
     texts, box = [], {}

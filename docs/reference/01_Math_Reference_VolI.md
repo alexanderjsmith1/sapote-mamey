@@ -16,7 +16,7 @@ KnownClusterBlast (KCB) match does not establish novelty, compound identity, pro
 
 ### Counting, scoring, and reconstruction formulae in the deterministic extraction engine
 
-**Version of record:** Mamey engine v1.9.183 · bundle v9.7.467
+**Version of record:** Mamey engine v1.9.184 · bundle v9.7.468
 **Status:** Source-cited methods reference. A module citation locates an explanation; current behavior still needs the selected source and input state.
 
 ---

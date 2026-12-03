@@ -93,7 +93,7 @@ identity, and expression held without direct evidence for the recorded condition
 
 # Gene-first and full-card manual
 
-*Current to bundle v9.7.467 · engine Mamey 1.9.183.*
+*Current to bundle v9.7.468 · engine Mamey 1.9.184.*
 
 The machine contract and the verifier are the authority; this page explains them.
 

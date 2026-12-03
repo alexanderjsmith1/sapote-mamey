@@ -382,7 +382,8 @@ def assert_no_stale_table_figures(out, *, batch=False):
 
 def analyse_region(label, prots, regions, core, reference, ref_name, source, out, hits=None, threads=4,
                    sensitivity=SENSITIVITY_DEFAULT, mibig_db=None, pfam=None, figure=True, write_proteins=True,
-                   anchor=None, gene_table=True, compounds=None, print_width="double", row_label=None, render_gene_table=True) -> dict:
+                   anchor=None, gene_table=True, compounds=None, print_width="double", row_label=None, render_gene_table=True,
+                   draw_all_accepted=False) -> dict:
     """Search one core region against one reference and write every output; returns the receipt. `compounds` (accession
     -> compound names, as load_mibig_names gives) lets the partner check count sibling MIBiG entries of the reference's
     compound as its family."""
@@ -466,9 +467,12 @@ def analyse_region(label, prots, regions, core, reference, ref_name, source, out
         # keeps the 13.5 in screen layout. A map whose text would touch at print size is refused and held in the
         # receipt, never written; the gene table still lists every gene.
         try:
+            # draw_all_accepted: every accepted match on a drawn contig gets its ribbon, so the map draws what the
+            # gene table counts (see gap_rescue_locus_map.choose); the all-regions screen sets it
             rendered = draw_locus_map(reference, rows, splits, prots, regions, core, label, ref_name,
                                       out / "gap_rescue.png", out / "gap_rescue.pdf", anchor=anchor,
-                                      print_width=print_width, **({"row_label": row_label} if row_label else {}))
+                                      print_width=print_width, **({"row_label": row_label} if row_label else {}),
+                                      **({"draw_all_accepted": True} if draw_all_accepted else {}))
         except ValueError as exc:
             if not str(exc).startswith(("GAP_RESCUE_MAP_TEXT_OVERLAP", "GAP_RESCUE_MAP_PRINT_WIDTH")):
                 raise

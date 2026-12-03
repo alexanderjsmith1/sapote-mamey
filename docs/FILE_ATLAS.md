@@ -8,7 +8,7 @@ Fan-in/out use module-stem import matches; CLI matches use name heuristics. Test
 
 - orphan candidates (no detected import, CLI-name, test-name or shell reference): **18**
 - files with no detected test-name reference: **35**
-- total source lines in this roster: **316,434**
+- total source lines in this roster: **316,859**
 
 ## Highest fan-in (change these carefully)
 
@@ -44,7 +44,7 @@ Fan-in/out use module-stem import matches; CLI matches use name heuristics. Test
 | `tools/strain_slides.py` | 2184 | 87 | 0 | Per-strain slide decks: every antiSMASH region of one strain, with every evidence channel held for it. |
 | `mamey/source_scans.py` | 2073 | 43 | 11 | Source-derived scanning engine — all pattern dictionaries and scan functions. |
 | `mamey/antismash_evidence.py` | 2051 | 43 | 14 |  |
-| `tools/gap_rescue_locus_map.py` | 1995 | 59 | 5 | gap_rescue_locus_map.py — the clinker-style figure for tools/gap_directed_rescue.py. |
+| `tools/gap_rescue_locus_map.py` | 2001 | 59 | 5 | gap_rescue_locus_map.py — the clinker-style figure for tools/gap_directed_rescue.py. |
 | `mamey/master_workbook.py` | 1889 | 41 | 5 | Mamey master workbook writer. |
 | `mamey/rggmci.py` | 1840 | 57 | 3 | Reference-Guided Genome Mining Candidate Inference (RG-GMCI). |
 | `mamey/compile_report.py` | 1797 | 54 | 4 | compile_report.py — deterministic assembler for the §13 compiled analysis report. |
@@ -93,7 +93,7 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `mamey/antismash_tables.py` | 659 | 3 | 5 | 11 | Normalized, report-only antiSMASH evidence tables. |
 | `mamey/architecture_first.py` | 1303 | 2 | 0 | 10 | architecture_first.py — Sapote-Mamey v9.7.107 patch # version-sync-ok |
 | `mamey/archive_snapshot.py` | 306 | 9 | 2 | 9 | Explicit bounded, immutable in-memory archive transaction prototype. |
-| `mamey/assembly.py` | 299 | 7 | 1 | 175 |  |
+| `mamey/assembly.py` | 299 | 7 | 1 | 176 |  |
 | `mamey/assembly_line.py` | 230 | 2 | 6 | 7 | assembly_line.py — deterministic PKS/NRPS assembly-line reader (roadmap #6, report layer). |
 | `mamey/authored_verify.py` | 916 | 2 | 10 | 35 | v9.7.192 — authored-output verification: read the FINISHED deliverable, not the skeleton. |
 | `mamey/b1_normalizer.py` | 103 | 0 | 0 | 1 | b1_normalizer.py — normalize any divergent B1 source to the canonical frozen v1.1 schema. |
@@ -220,7 +220,7 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `mamey/figure_factory_cli.py` | 236 | 1 | 12 | 1 | Compatibility CLI front doors for the optional Figure Factory family. |
 | `mamey/figure_factory_default_config.py` | 428 | 0 | 3 | 1 | Synthesize a Figure Factory Next config plus its admitted inputs from a package. |
 | `mamey/figure_factory_next.py` | 476 | 2 | 3 | 8 | Portable, manifest-governed aggregate evidence figures. |
-| `mamey/figure_policy.py` | 1050 | 31 | 1 | 28 | figure_policy.py — canonical figure-content policy for Sapote-Mamey. |
+| `mamey/figure_policy.py` | 1050 | 31 | 1 | 29 | figure_policy.py — canonical figure-content policy for Sapote-Mamey. |
 | `mamey/figure_review_queue.py` | 511 | 1 | 1 | 2 | Build a portable, paginated owner-review surface for rendered figures. |
 | `mamey/figure_save.py` | 203 | 9 | 2 | 11 | Canonical paired figure writer and receipt inventory. |
 | `mamey/figure_stamp.py` | 75 | 32 | 0 | 4 | Write the Sapote-Mamey renderer stamp into saved figures. |
@@ -285,7 +285,7 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `mamey/literature_lookup.py` | 188 | 2 | 2 | 4 | literature_lookup.py — retrieve full PubMed abstracts (and search them) from the in-bundle corpus. |
 | `mamey/llm_handoff.py` | 186 | 1 | 0 | 3 | Dual-LLM handoff receipt gate for ChatGPT and Claude bundles. |
 | `mamey/locus_map.py` | 558 | 5 | 3 | 24 | mamey/locus_map.py — deterministic gene-arrow locus maps, matplotlib PNG. |
-| `mamey/locus_map_v8.py` | 960 | 3 | 5 | 8 | Evidence-dense, package-native locus maps (v8). |
+| `mamey/locus_map_v8.py` | 1064 | 3 | 5 | 12 | Evidence-dense, package-native locus maps (v8). |
 | `mamey/logging_setup.py` | 95 | 36 | 0 | 10 | mamey/logging_setup.py — one logging front door for the engine. |
 | `mamey/mamey_cassettes.py` | 47 | 0 | 1 | 2 | Mamey cassette registry draft. |
 | `mamey/mamey_markers.py` | 139 | 1 | 1 | 3 | Mamey marker registry draft. |
@@ -337,7 +337,7 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `mamey/models.py` | 534 | 14 | 6 | 100 | Mamey data models. |
 | `mamey/native_workspace.py` | 131 | 1 | 0 | 1 | Bounded native working paths; no subprocess, science, installation or discovery. |
 | `mamey/nominal_length.py` | 149 | 0 | 0 | 1 | mamey/nominal_length.py — BGC length reporting + nominal-length normalization. |
-| `mamey/nonks_second_proof.py` | 193 | 1 | 4 | 4 | Second-proof policies for split-cluster candidates, routed by cluster class. |
+| `mamey/nonks_second_proof.py` | 205 | 1 | 4 | 5 | Second-proof policies for split-cluster candidates, routed by cluster class. |
 | `mamey/npatlas_provision.py` | 567 | 0 | 2 | 6 | mamey/npatlas_provision.py — user-provisioned NP Atlas ingestion. |
 | `mamey/npatlas_resolver.py` | 330 | 4 | 0 | 6 | NP Atlas compound-reference resolver. |
 | `mamey/npatlas_structure.py` | 296 | 1 | 3 | 4 | npatlas_structure.py — resolve a compound *name* to its known chemical STRUCTURE (InChIKey / SMILES / formula / NPAID) from the NP Atlas add-on. |
@@ -375,7 +375,7 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `mamey/rare_motif.py` | 71 | 1 | 0 | 2 | Rare-motif BGC detection — cross-strain. |
 | `mamey/raw_antismash_triage.py` | 535 | 1 | 7 | 7 | raw_antismash_triage.py — guided pre-extraction genome triage. |
 | `mamey/recovery_status.py` | 181 | 3 | 0 | 8 | Recovery/package status semantics. |
-| `mamey/ref_completion.py` | 1372 | 6 | 5 | 13 | Reference-guided completion: each edge region's MIBiG reference, searched across the whole genome (report-only). |
+| `mamey/ref_completion.py` | 1420 | 6 | 5 | 14 | Reference-guided completion: each edge region's MIBiG reference, searched across the whole genome (report-only). |
 | `mamey/reference_dark.py` | 217 | 0 | 1 | 1 | reference_dark — package-native reference-dark novelty re-projection. |
 | `mamey/reference_dark_prior.py` | 353 | 2 | 2 | 2 | FA3 / ADD-03 — First-class Reference-Dark novelty prior (per-BGC, NON-RANKING). |
 | `mamey/reference_strain_registry.py` | 171 | 0 | 0 | 1 | Typed loader for an operator-provisioned reference-strain registry. |
@@ -393,7 +393,7 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `mamey/report_release_policy.py` | 139 | 5 | 1 | 3 | Reader-facing policy provenance; never permission to transfer an artifact. |
 | `mamey/report_theme.py` | 107 | 3 | 0 | 1 | Portable Sapote-Mamey report theme tokens. |
 | `mamey/rescue_groups.py` | 179 | 4 | 1 | 12 | RG-GMCI candidate groups, and one GenBank file per group for the tools that read genes. |
-| `mamey/rescue_two_proof.py` | 286 | 2 | 4 | 15 | rescue_two_proof.py — the CORE join: RG-GMCI (_4A, reference-based) × KS-clade (_4B, reference-free). |
+| `mamey/rescue_two_proof.py` | 290 | 2 | 4 | 16 | rescue_two_proof.py — the CORE join: RG-GMCI (_4A, reference-based) × KS-clade (_4B, reference-free). |
 | `mamey/residue_tiling.py` | 308 | 2 | 3 | 6 | Residue-level tiling for RG-GMCI pairs, from DIAMOND alignments against MIBiG proteins (optional, report-only). |
 | `mamey/resistance_dossier.py` | 462 | 1 | 1 | 1 | resistance_dossier — post-seal per-BGC resistance-focused gene-by-gene writeups. |
 | `mamey/rggmci.py` | 1840 | 3 | 13 | 87 | Reference-Guided Genome Mining Candidate Inference (RG-GMCI). |
@@ -418,7 +418,7 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `mamey/source_availability.py` | 644 | 1 | 2 | 2 | Build logical, exact-locus source-availability tables for report routing. |
 | `mamey/source_context.py` | 111 | 19 | 1 | 8 | Per-run source binding for explicitly migrated readers; no global open patching. |
 | `mamey/source_provenance.py` | 69 | 2 | 0 | 2 | source_provenance.py — how strongly is this strain's isolation source evidenced? |
-| `mamey/source_scans.py` | 2073 | 11 | 10 | 121 | Source-derived scanning engine — all pattern dictionaries and scan functions. |
+| `mamey/source_scans.py` | 2073 | 11 | 10 | 122 | Source-derived scanning engine — all pattern dictionaries and scan functions. |
 | `mamey/split_detector.py` | 185 | 1 | 1 | 4 | Contig-end split detector v2 — with discriminating filters to cut false positives. |
 | `mamey/split_evidence_layers.py` | 247 | 1 | 2 | 3 | Separate evidence layers for one candidate split pair, read from the antiSMASH result archive. |
 | `mamey/stage2_overlay.py` | 786 | 1 | 3 | 3 | Attach hash-bound scientific-review overlays to a locator-first report cohort. |
@@ -621,7 +621,7 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `tools/build_saved_scan_states.py` | 262 | 0 | 3 | 1 | Portable extraction of saved package scan context. Never execute a scan. |
 | `tools/build_scanner_hmm.py` | 103 | 0 | 0 | 1 | Provision a source-bound scanner subset from an operator's Pfam-A.hmm; no network. |
 | `tools/build_siderophore_atlas.py` | 99 | 0 | 2 | 2 | Bounded projection over pinned existing owner databases; never runs searches. |
-| `tools/build_size_profile.py` | 279 | 0 | 6 | 8 | build_size_profile.py — per-strain BGC nucleotide content by class (Mamey standard module). |
+| `tools/build_size_profile.py` | 296 | 0 | 6 | 9 | build_size_profile.py — per-strain BGC nucleotide content by class (Mamey standard module). |
 | `tools/build_slot.py` | 296 | 0 | 0 | 1 | One build at a time on one machine: a shared slot that heavy jobs queue for. |
 | `tools/build_subset_panel.py` | 200 | 0 | 7 | 6 | build_subset_panel.py — deterministic cross-cohort / cohort-subset panel (closes DLV-008; drives G2 & G6). |
 | `tools/build_tfbs_profile.py` | 111 | 0 | 3 | 0 | build_tfbs_profile.py — per-strain transcription-factor binding-site (TFBS) regulator profile. |
@@ -638,7 +638,7 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `tools/candidate_census.py` | 135 | 0 | 0 | 3 | candidate_census.py — file-count and debris census for a candidate cut tree. |
 | `tools/caption_band.py` | 238 | 1 | 3 | 5 | caption_band.py — add a croppable caption band to a figure image, and keep the caption beside it. |
 | `tools/caption_guard.py` | 183 | 4 | 1 | 13 | Refuse governance prose in a figure caption. |
-| `tools/chapter_table_crossrefs.py` | 219 | 0 | 1 | 3 | Read-only table cross-reference accounting across explicitly scoped chapter parts. |
+| `tools/chapter_table_crossrefs.py` | 262 | 0 | 1 | 4 | Read-only table cross-reference accounting across explicitly scoped chapter parts. |
 | `tools/check_antismash_profile.py` | 102 | 0 | 1 | 5 | check_antismash_profile.py — cross-profile pooling guard. |
 | `tools/check_bgc_naming.py` | 249 | 0 | 3 | 6 | check_bgc_naming.py — portable enforcement of the AS-strain BGC node-naming rule. |
 | `tools/check_chatgpt_next_paths.py` | 84 | 0 | 1 | 6 | Check legacy numbered handback format and final SAVE STATE confirmation. |
@@ -708,7 +708,7 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `tools/definitive_bgc_ranker.py` | 524 | 0 | 2 | 3 | Reciprocal, core-weighted, boundary-aware BGC evidence ranking. |
 | `tools/deliverable_citation_audit.py` | 592 | 0 | 3 | 4 | deliverable_citation_audit.py — pre-delivery §15 citation + provenance gate for FINISHED deliverables. |
 | `tools/delivery_capability_card.py` | 232 | 0 | 0 | 2 | Summarize declared browser requirements and hash-bound check receipts. |
-| `tools/determinism_fingerprint.py` | 595 | 0 | 5 | 7 | Run and compare the shipped deterministic-extraction control inventory. |
+| `tools/determinism_fingerprint.py` | 600 | 0 | 5 | 8 | Run and compare the shipped deterministic-extraction control inventory. |
 | `tools/domain_phylo_rescue.py` | 229 | 0 | 2 | 3 | domain_phylo_rescue.py — advisory catalytic-domain-phylogeny corroboration for split-pathway rescue. |
 | `tools/domain_prevalence.py` | 161 | 0 | 0 | 7 | domain_prevalence.py — cohort-wide domain-prevalence + host-filterable widget/figures. |
 | `tools/domain_prevalence_widget.py` | 112 | 0 | 0 | 1 | domain_prevalence_widget.py: host filter + single-strain drill-down + evidence + rare-loci + SVG export. Usage: python3 tools/domain_prevalence_widget.py <ranking_dir> (dir containing domain_prevalence_ranking.json). |
@@ -737,18 +737,18 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `tools/figure_image_bindings.py` | 212 | 0 | 0 | 6 | Bind DOCX body images to a checked figure registry by exact image SHA-256. |
 | `tools/figure_methods.py` | 175 | 1 | 1 | 3 | Reusable methods-caption drafts and separate operator notes. |
 | `tools/figure_readiness_board.py` | 89 | 0 | 1 | 1 | Report repair-spec binding and figure-receipt readiness states. |
-| `tools/figure_render_qc.py` | 844 | 0 | 3 | 20 | Check rendered figures before anyone uses them. |
+| `tools/figure_render_qc.py` | 940 | 0 | 3 | 21 | Check rendered figures before anyone uses them. |
 | `tools/file_atlas.py` | 290 | 0 | 3 | 12 | file_atlas.py — describe every Python file in the bundle, from the source, with receipts. |
 | `tools/finalize_public_archive.py` | 731 | 0 | 3 | 12 | Fail-closed, no-replace final archive transaction. |
 | `tools/find_asset.py` | 134 | 0 | 2 | 5 | find_asset.py — locate a big/shared local asset BEFORE downloading or re-deriving it. |
 | `tools/fixture_inputs.py` | 201 | 1 | 0 | 5 | Content-preserving preparation of the one hash-bound synthetic test archive. |
 | `tools/fragment_concordance_scorer.py` | 224 | 1 | 4 | 3 | fragment_concordance_scorer.py — score a strain's observed BGC fragments against the reference panel. |
 | `tools/full_suite_receipt.py` | 171 | 0 | 0 | 3 | Run the canonical complete pytest profile and bind its receipt to candidate bytes. |
-| `tools/gap_directed_rescue.py` | 893 | 9 | 7 | 46 | gap_directed_rescue.py — what a core region's reference cluster has and the core lacks, looked for across the genome. |
-| `tools/gap_rescue_all_regions.py` | 243 | 1 | 1 | 6 | gap_rescue_all_regions.py — run tools/gap_directed_rescue.py on every antiSMASH region of one genome. |
+| `tools/gap_directed_rescue.py` | 897 | 9 | 7 | 47 | gap_directed_rescue.py — what a core region's reference cluster has and the core lacks, looked for across the genome. |
+| `tools/gap_rescue_all_regions.py` | 244 | 1 | 1 | 7 | gap_rescue_all_regions.py — run tools/gap_directed_rescue.py on every antiSMASH region of one genome. |
 | `tools/gap_rescue_gene_table.py` | 820 | 1 | 6 | 15 | gap_rescue_gene_table.py — the per-gene table of a gap-rescue run, paired with its locus map. |
 | `tools/gap_rescue_join_runs.py` | 211 | 0 | 1 | 2 | gap_rescue_join_runs.py — join finished gap-rescue runs of one locus against different reference records. |
-| `tools/gap_rescue_locus_map.py` | 1995 | 5 | 4 | 41 | gap_rescue_locus_map.py — the clinker-style figure for tools/gap_directed_rescue.py. |
+| `tools/gap_rescue_locus_map.py` | 2001 | 5 | 4 | 42 | gap_rescue_locus_map.py — the clinker-style figure for tools/gap_directed_rescue.py. |
 | `tools/gap_rescue_panel_figure.py` | 271 | 0 | 1 | 9 | Stack gap-rescue locus maps drawn as figure panels into one multi-panel figure with one shared key. |
 | `tools/gap_rescue_shared_protein.py` | 78 | 3 | 0 | 3 | gap_rescue_shared_protein.py - one isolate protein counts once. |
 | `tools/gate_mutation_probe.py` | 271 | 0 | 1 | 5 | Reproducibly answer whether a named test detects a minimal protection mutation. |
@@ -756,7 +756,7 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `tools/gate_snapshot_invocation.py` | 55 | 1 | 1 | 2 | Experimental audit-side controlled invocation; not integrated into the bundle. |
 | `tools/gate_stem_aware.py` | 210 | 1 | 3 | 6 | Run the sibling tree gate, optionally on a verified display's analysis parent. |
 | `tools/gate_structured_snapshot.py` | 102 | 0 | 0 | 2 | Experimental same-snapshot wrapper for one pinned tree-sanity gate. |
-| `tools/gecco_cohort_report.py` | 629 | 0 | 7 | 4 | GECCO cohort report: list and draw GECCO 0.11 cluster calls beside the antiSMASH regions of a set of genomes. |
+| `tools/gecco_cohort_report.py` | 648 | 0 | 7 | 5 | GECCO cohort report: list and draw GECCO 0.11 cluster calls beside the antiSMASH regions of a set of genomes. |
 | `tools/gen_command_catalog.py` | 184 | 1 | 0 | 7 | gen_command_catalog.py — generate the task-oriented CLI command catalog. |
 | `tools/gen_cut_receipt.py` | 64 | 0 | 0 | 1 | gen_cut_receipt.py — generate a cut receipt's file-delta from a machine checksum-diff. Generic. |
 | `tools/gen_figure_options.py` | 143 | 0 | 0 | 1 | Figure options list: every registered figure tool and the options a person or an LLM can set on it. |
@@ -782,8 +782,8 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `tools/hplc_trace_panels.py` | 527 | 0 | 5 | 2 | hplc_trace_panels.py — draw HPLC UV/DAD chromatograms from native detector arrays, without smoothing. |
 | `tools/hub_merge.py` | 135 | 0 | 3 | 1 | hub_merge.py — one-shot hub merge: ingest → schema-gate → normalize → merge → verify. |
 | `tools/identifier_source_roles.py` | 356 | 1 | 1 | 4 | One source-site role policy for repository tests and staged test artifacts. |
-| `tools/in_vivo_paired_dose.py` | 74 | 0 | 2 | 1 | Promoted paired-dose plot with the original dose ordering and geometry. |
-| `tools/ingest_blastp_rollups.py` | 520 | 0 | 4 | 6 | ingest_blastp_rollups.py — fold the per-strain DATED rollup CSVs into blastp.sqlite. |
+| `tools/in_vivo_paired_dose.py` | 91 | 0 | 2 | 2 | Promoted paired-dose plot with the original dose ordering and geometry. |
+| `tools/ingest_blastp_rollups.py` | 535 | 0 | 4 | 6 | ingest_blastp_rollups.py — fold the per-strain DATED rollup CSVs into blastp.sqlite. |
 | `tools/ingest_field_collection.py` | 453 | 0 | 0 | 2 | ingest_field_collection.py -- normalize the owner's field-collection workbook into a per-strain collection-metadata TSV the rest of the engine can bind (placement host/origin tables, bioassay cohort grouping, strain-metadata reconciliation). |
 | `tools/ingest_package.py` | 622 | 0 | 6 | 20 | ingest_package.py — map a Mamey package into the cohort banked-JSON entries. |
 | `tools/ingest_swissprot_local.py` | 203 | 0 | 4 | 3 | ingest_swissprot_local.py — fold the local SwissProt BLASTp CSVs into blastp.sqlite. |
@@ -984,8 +984,8 @@ These files have no references detected by this atlas's import, CLI-name, test-n
 | `tools/strain_slides.py` | 2184 | 0 | 6 | 17 | Per-strain slide decks: every antiSMASH region of one strain, with every evidence channel held for it. |
 | `tools/strain_slides_pcoa.py` | 383 | 1 | 1 | 5 | Per-strain protein PCoA panels: one strain's proteins marked against the other isolates, MIBiG and reference genomes. |
 | `tools/strict_source_disclosure_audit.py` | 84 | 0 | 1 | 4 | strict_source_disclosure_audit.py — COMPATIBILITY ENTRY POINT. Holds no policy. |
-| `tools/study_workflow_figure.py` | 197 | 1 | 2 | 1 | Study workflow figure (figure type W01): a row of chevrons, one per stage, each with a photo and a short label. |
-| `tools/study_workflow_graph.py` | 307 | 0 | 2 | 1 | Study workflow graph (figure type W02): boxes joined by arrows that may branch and merge, with an optional image panel. |
+| `tools/study_workflow_figure.py` | 214 | 1 | 2 | 2 | Study workflow figure (figure type W01): a row of chevrons, one per stage, each with a photo and a short label. |
+| `tools/study_workflow_graph.py` | 324 | 0 | 2 | 2 | Study workflow graph (figure type W02): boxes joined by arrows that may branch and merge, with an optional image panel. |
 | `tools/suite_count_census.py` | 189 | 0 | 0 | 4 | Measure pytest collection separately from JUnit execution outcomes. |
 | `tools/svg_label_overlaps.py` | 136 | 0 | 1 | 1 | Count support-label overlaps in a tree SVG written by svglite (house rule: measure from the SVG). |
 | `tools/sync_version.py` | 673 | 0 | 2 | 34 | sync_version.py — propagate the single source-of-truth version into restated files. |

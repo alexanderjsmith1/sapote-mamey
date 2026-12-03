@@ -27,7 +27,6 @@ KNOWN = Counter({
     ('mamey/bigscape_figures.py', 'set_title', 'literal'): 1,
     ('mamey/figure_theme.py', 'text', 'CLAIM_SAFETY'): 1,
     ('mamey/kcb_locusmap.py', 'text', 'CLAIM_CEILING'): 1,
-    ('mamey/locus_map_v8.py', 'text', 'CLAIM_CEILING'): 1,
     ('tools/placement_figure.py', 'set_title', 'literal'): 1,
     ('tools/render_clean_tree.py', 'text', 'literal'): 1,
 })

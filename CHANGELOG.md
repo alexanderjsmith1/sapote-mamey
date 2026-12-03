@@ -1,3 +1,26 @@
+# v9.7.468 — unsealed cut candidate · build 20261202v97468a
+
+Build 20261202v97468a; engine 1.9.184.
+
+Builds on the sealed v9.7.467 (CODE zip, build 20261130v97467a). The engine moves to 1.9.184 because the two-proof table gains four columns, locus map v8 figures are drawn differently, and gap-rescue partner checks keep some large-family finds that gene order places inside their cluster. RG-GMCI scores, ranks and thresholds and KnownClusterBlast values do not change (docs/ENGINE_LINEAGE.md).
+
+- **Linux fonts.** `tools/study_workflow_graph.py`, `study_workflow_figure`, `gecco_cohort_report`, `in_vivo_paired_dose` and `build_size_profile` use Arial when it is installed, then Liberation Sans, then DejaVu Sans. Body and math text use the same family. On Linux CI without Arial, 8 pt labels measured in DejaVu Sans were refused as too wide, so v9.7.467 failed 4 Linux tests.
+- **BLASTp ingest.** `tools/ingest_blastp_rollups.py` stores a result once when it trims the query name. Before, the trimmed and untrimmed names stored the same result twice.
+- **Two-proof table.** `_4D_two_proof_rescue.csv` keeps the position detail its verdict is built from: the gene gap on the shared relative, both identities to it, and whether the relative is complete or a draft. No verdict changes.
+- **Locus map v8:**
+  - There is no claim-limit footer on the figure. The wording stays in the receipt.
+  - The legend sits in the bottom band, clear of the title and identity line.
+  - A locus with no comparator gets the map alone.
+  - Evidence rows are sized to their wrapped lines, so a long domain list no longer runs into the next gene.
+  - Each locus tag shows its first core domain (ruling 869).
+- **Gap rescue.**
+  - A find set aside only because its protein family is large is kept when a find that was already supported lies within 2 genes on the same contig and strand, and the reference has the two genes within 2 positions. The pass runs once, so a find kept this way does not keep its neighbour.
+  - The `mamey gap-rescue` screen's maps draw every accepted match, as its gene tables count.
+  - A gap-rescue map name with no identity, an antiSMASH core-domain or smCOG name, shows its source and no percent. The claim-limit sentence is off the figure footer and stays in the receipt.
+- **Figure QC.** `tools/figure_render_qc.py` reports text that runs off the page, measured from the svglite SVG text length.
+- **Figure cross-references.** `tools/chapter_table_crossrefs.py` can check figure references as well as table references (opt-in).
+- **Determinism checker.** The same run in a different folder no longer counts as a change. The canonical manifest masks the input ZIP's path, and the run receipts mask the manifest's byte count. The input's SHA-256 is still compared.
+
 # v9.7.467 — unsealed cut candidate · build 20261130v97467a
 
 Build 20261130v97467a; engine 1.9.183.

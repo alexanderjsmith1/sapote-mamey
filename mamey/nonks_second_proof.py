@@ -69,6 +69,13 @@ def class_state(bgc, domains):
     return 'CLASS_EVIDENCE_UNRESOLVED'
 
 
+# Report-only detail behind position_verdict, copied from the scorecard. No verdict reads these;
+# they let a reviewer apply a stricter gap or identity cut without recomputing the layers.
+POSITION_DETAIL = {'position_gap_genes': 'locus_gap_genes', 'position_relative_identity_a': 'relative_identity_a',
+                   'position_relative_identity_b': 'relative_identity_b',
+                   'position_relative_assembly': 'relative_assembly'}
+
+
 def position_index(manifest, scorecards):
     identities = {b['bgc_id']: identity_text(manifest['strain_id'], b) for b in manifest['bgcs']}
     idx = {}
@@ -107,6 +114,8 @@ def apply_policy(rows, manifest, scorecards=(), policy=DEFAULT_POLICY):
         row['independent_proof_state'] = 'PRESENT' if row.get('ks_clade_id') else 'NOT_OBSERVED'
         row['position_verdict'] = 'NOT_READ'
         row['position_reference'] = ''
+        for key in POSITION_DETAIL:
+            row[key] = ''
         row['kcb_role'] = 'SUPPORTING_ONLY; never independent second proof'
         row['identity_a'] = identity_text(manifest['strain_id'], bgcs[a]) if a in bgcs else ''
         row['identity_b'] = identity_text(manifest['strain_id'], bgcs[b]) if b in bgcs else ''
@@ -125,6 +134,9 @@ def apply_policy(rows, manifest, scorecards=(), policy=DEFAULT_POLICY):
             pos = score.get('layers_verdict', 'NOT_READ')
             row['position_verdict'] = pos
             row['position_reference'] = score.get('relative', '')
+            for key, source in POSITION_DETAIL.items():
+                value = score.get(source, '')
+                row[key] = '' if value is None else value
             core = score.get('completes_core', '')
             row['core_completion'] = core if isinstance(core, str) else ''
             if eligible and policy == CLASS_ROUTED_POLICY:

@@ -1,5 +1,5 @@
-version=9.7.467
-build=20261130v97467a
-engine=1.9.183
-patch=Thesis numbers.; True medians.; Gap-rescue maps and locus figures.; Other figures.; BLASTp.; DIAMOND and CheckM2.; Safety.; Cards.
+version=9.7.468
+build=20261202v97468a
+engine=1.9.184
+patch=Linux fonts.; BLASTp ingest.; Two-proof table.; Locus map v8; Gap rescue.; Figure QC.; Figure cross-references.; Determinism checker.
 tier=code

@@ -2,6 +2,21 @@
 
 What changed in the Mamey engine at each version bump, and whether outputs stay comparable. Newest first. Each bump also has a CHANGELOG entry.
 
+## Engine 1.9.184 — first bundle: v9.7.468
+
+Three engine outputs change. RG-GMCI scores, ranks and thresholds, KnownClusterBlast values, novelty scores and lead tiers are unchanged, so scored fields stay poolable with 1.9.183. What differs:
+- `_4D_two_proof_rescue.csv` gains four columns after the existing ones: `position_gap_genes`, `position_relative_identity_a`, `position_relative_identity_b` and `position_relative_assembly`. They copy the values the position verdict is built from. Rows from the KS-only path, or from a scorecard without these values, leave them blank. No verdict, proof state or channel changes.
+- Locus map v8 figures are drawn differently:
+  - There is no claim-limit footer. The wording stays in the receipt's `claim_ceiling` field.
+  - The legend sits in the bottom band, clear of the locus title and identity line.
+  - A locus with no comparator gets the map alone, without an empty evidence panel.
+  - Evidence rows are sized to their wrapped lines.
+  - Each locus tag carries its first core domain (ruling 869), cut to 18 characters.
+- The locus map v8 receipt gains `domain_labels_displayed`. The other receipt fields are unchanged.
+- Gap-rescue partner checks (`mamey/ref_completion.py`) keep a find that was set aside only for its family size (5 or more genome paralogs, reciprocal MIBiG test not failed) when a find that was already SUPPORTED lies within 2 genes on the same contig and known strand, and the two reference genes lie within 2 positions in the reference. One pass: a find kept this way does not keep its neighbour. The summary gains `paralog_count_overridden_by_gene_order`. On the runs of record this keeps 379 finds in 193 loci; the found counts of those loci rise.
+
+Existing outputs are not rewritten. Locus maps drawn with 1.9.183 differ in layout from maps drawn with 1.9.184, and gap-rescue runs made with 1.9.183 can count fewer found reference genes.
+
 ## Engine 1.9.183 — first bundle: v9.7.467
 
 Some values that Mode B tables print change. RG-GMCI scores, ranks and thresholds, KnownClusterBlast values, the engine's novelty scores and lead tiers are unchanged, so scored fields stay poolable with 1.9.182. What differs:

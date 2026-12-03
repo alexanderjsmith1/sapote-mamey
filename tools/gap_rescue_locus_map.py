@@ -289,6 +289,8 @@ def _blastp_label(row, other=None, name_chars=NAME_CHARS) -> str:
     if other:
         return f"{name} ({other[0]} ref {other[1]:.0f}%)"
     db = DB_SHORT.get((row or {}).get("db", ""), (row or {}).get("db", "") or "nr")
+    if not ((row or {}).get("top10_mean_identity") or "").strip():   # a name with no identity (e.g. an antiSMASH
+        return f"{name} ({db})"                                        # domain call): name and source, no percent
     try:
         return f"{name} ({db} {float(row.get('top10_mean_identity') or 0):.0f}%)"
     except (TypeError, ValueError, AttributeError):
@@ -1791,16 +1793,20 @@ def draw_locus_map(ref_gbk, rows, splits, prots, regions, core, label, ref_name,
             note += ". A long stretch of a contig with no matched gene is cut out, and its length is printed at the cut"
         if named_here:
             n_other = sum(prots[p]["tag"] in other_refs for p in named_here)
+            n_dom = sum(((gene_names or {}).get(prots[p]["tag"]) or {}).get("db") == "antiSMASH" for p in named_here)
             note += (f". Grey labels: {len(named_here)} strain gene{'s' if len(named_here) != 1 else ''} with no match to this "
                      "reference, named by protein search (NCBI BLASTp, or DIAMOND against Swiss-Prot or MIBiG; the commonest name "
                      "among the top 10 hits) and filled by function class; "
                      "a dashed outline marks a name used for both fatty-acid and polyketide enzymes. \"<database> N%\" is the mean "
                      "identity of the top 10 hits in that database (nr, ClusteredNR, Swiss-Prot or MIBiG)")
+            if n_dom:   # names from the antiSMASH table (no protein search): say so, and that they carry no identity
+                note += (f"; \"(antiSMASH)\" marks {n_dom} gene{'s' if n_dom != 1 else ''} with no protein-search name, named "
+                         "instead by its first antiSMASH core-domain call or smCOG family, with no identity")
             if n_other:
                 refs = sorted({other_refs[prots[p]["tag"]][0] for p in named_here if prots[p]["tag"] in other_refs})
                 note += (f"; \"<name> ref N%\" is identity to a gene of another reference cluster matched to this same region "
                          f"in a separate map ({', '.join(refs)}; {n_other} gene{'s' if n_other != 1 else ''})")
-            note += ". A name is similarity, not function"
+            # house rule 3 (FIGURE_HOUSE_RULES.md): no claim-safety wording on the figure; that limit is in the receipt
         # drawn strain genes with no reference match whose name row did not bind to this genome's protein
         lost = getattr(gene_names, "unbound_tags", frozenset())
         left_out = sum(1 for pid in xpos if prots[pid]["tag"] in lost and not any(q == pid for _, q, _ in drawn))

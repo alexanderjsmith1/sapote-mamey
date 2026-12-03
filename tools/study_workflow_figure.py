@@ -32,6 +32,22 @@ INK, SUB = "#17212E", "#54637A"
 FILL = ["#E9EEF4", "#DDE6EF", "#D1DDEA", "#C5D4E5", "#B9CBE0", "#ADC2DB"]
 
 
+def _text_family():
+    """The first installed of Arial and Liberation Sans (same character widths), else DejaVu Sans.
+
+    Matplotlib doesn't follow fontconfig's Arial-to-Liberation alias, so on Linux without Arial text was
+    set in the wider DejaVu Sans.
+    """
+    from matplotlib import font_manager
+    for family in ("Arial", "Liberation Sans"):
+        try:
+            font_manager.findfont(font_manager.FontProperties(family=family), fallback_to_default=False)
+            return family
+        except ValueError:
+            continue
+    return "DejaVu Sans"
+
+
 def sha(p: Path) -> str:
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
@@ -141,8 +157,9 @@ def run(a) -> int:
             if not p.is_file():
                 raise FileNotFoundError(f"stage {s['stage']}: photo not found: {p}")
             photos.append({"stage": s["stage"], "path": str(p), "sha256": sha(p)})
-    plt.rcParams.update({"font.family": ["Arial", "DejaVu Sans"], "mathtext.fontset": "custom",
-                         "mathtext.rm": "Arial:bold", "mathtext.it": "Arial:italic:bold", "mathtext.bf": "Arial:bold"})
+    _fam = _text_family()
+    plt.rcParams.update({"font.family": [_fam, "DejaVu Sans"], "mathtext.fontset": "custom",
+                         "mathtext.rm": _fam + ":bold", "mathtext.it": _fam + ":italic:bold", "mathtext.bf": _fam + ":bold"})
     n = len(st); Wd, top, lo = 10.0, 9.2, 1.9
     FW = a.print_width
     FH = FW * (top + 0.4 - lo) / (Wd * n)

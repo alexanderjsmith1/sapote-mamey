@@ -234,7 +234,8 @@ def write_4d_csv(rows, out_path, strain_id=""):
     cols = ["strain", "contig_a", "contig_b", "verdict", "interpretation", "rggmci_confidence", "rggmci_score",
             "functional_rescue_class", "ks_clade_id", "bgc_a", "bgc_b", "two_proof_logic_version", "claim_note", "rule_policy", "identity_a", "identity_b",
             "second_proof_channel", "independent_proof_state", "position_verdict", "position_reference", "kcb_role",
-            "core_completion", "second_proof_source_dependency"]
+            "core_completion", "second_proof_source_dependency", "position_gap_genes", "position_relative_identity_a",
+            "position_relative_identity_b", "position_relative_assembly"]
     note = ("two-proof candidate for adjudication; homology-guided linkage, NOT a merge or nucleotide join; "
             "the review lane adjudicates; judgment deferred")
     order = {"TWO_PROOF_RESCUE": 0, "MULTI_CHANNEL_HOLD": 1, "LOGIC_EVIDENCE_HOLD": 2, "KS_CLADE_ONLY": 3,
@@ -265,6 +266,9 @@ def write_4d_csv(rows, out_path, strain_id=""):
             r2.setdefault("position_verdict", "NOT_READ")
             r2.setdefault("kcb_role", "SUPPORTING_ONLY; never independent second proof")
             r2.setdefault("core_completion", "")
+            for key in ("position_gap_genes", "position_relative_identity_a", "position_relative_identity_b",
+                        "position_relative_assembly"):
+                r2.setdefault(key, "")
             r2["second_proof_source_dependency"] = SOURCE_DEPENDENCY.get(r2.get("second_proof_channel") or "NONE", "")
             r2["two_proof_logic_version"] = (r2["rule_policy"] if r2.get("rule_policy") in ("nonks_position_v1", "class_routed_v1")
                                              else TWO_PROOF_LOGIC_VERSION)

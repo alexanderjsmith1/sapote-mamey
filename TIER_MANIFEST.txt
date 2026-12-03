@@ -1,4 +1,4 @@
-# TIER_MANIFEST tier=code version=9.7.467 stamp=20261130v97467a
+# TIER_MANIFEST tier=code version=9.7.468 stamp=20261202v97468a
 ./.github/workflows/ci.yml
 ./.gitignore
 ./AGENTS.md
@@ -2772,6 +2772,21 @@
 ./tests/test_467_study_workflow_graph.py
 ./tests/test_467_thesis_gene_counts.py
 ./tests/test_467_thesis_vignette_size_true_median.py
+./tests/test_468_crossref_figures.py
+./tests/test_468_determinism_location_independent.py
+./tests/test_468_figure_tools_font_fallback.py
+./tests/test_468_gap_map_label_without_identity.py
+./tests/test_468_gap_rescue_screen_draws_every_accepted_match.py
+./tests/test_468_ingest_trimmed_gene_repeat.py
+./tests/test_468_locus_map_v8_domain_labels.py
+./tests/test_468_locus_map_v8_evidence_rows_do_not_overlap.py
+./tests/test_468_locus_map_v8_legend_clear_of_header.py
+./tests/test_468_locus_map_v8_no_claim_footer.py
+./tests/test_468_locus_map_v8_no_empty_evidence_panel.py
+./tests/test_468_render_qc_text_clipping.py
+./tests/test_468_two_proof_position_detail.py
+./tests/test_468_workflow_graph_font_fallback.py
+./tests/test_469_paralog_count_yields_to_gene_order_r2.py
 ./tests/test_837_count_once.py
 ./tests/test_ab_diagnostic_triggers.py
 ./tests/test_absent_median_is_not_a_zero_v97438.py

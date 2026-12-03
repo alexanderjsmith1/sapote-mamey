@@ -21,7 +21,10 @@ Checks per figure (a PNG that is not a *_plot_only.png):
             the sidecar is not the page, but its caption gets pasted into manuscripts); raw HTML
   bioassay  (--bioassay) file name says crude, fraction or pooled; figure text says so too
   wording   "strains" is reported separately (house wording is "isolates"; not ruled for every figure)
-Layout (overlaps, clipping, legend over data) is not judged. That still needs a person.
+  clipping  text that runs off the page, read from the figure's SVG where each text run records its
+            length (svglite writes textLength): an error. Text without a recorded length, or a figure
+            without an SVG, is reported as "text clipping not checked" (info), never as a pass.
+Other layout (overlaps, legend over data, text cut by a panel) is not judged. That still needs a person.
 
 Usage:
   figure_render_qc.py <folder|png> [...] [--out DIR] [--ocr auto|off|require] [--bioassay]
@@ -385,6 +388,96 @@ def check_text_size(png: Path, print_width_in: float | None, min_text_pt: float 
                                                      "no PDF or SVG next to the figure (raster only)"))]
 
 
+_NUM = re.compile(r"-?\d+(?:\.\d+)?(?:[eE]-?\d+)?")
+CLIP_SLACK = 0.5  # user units; anti-aliasing and rounding in the written coordinates
+
+
+def _svg_float(value: str | None) -> float | None:
+    m = _NUM.search(value or "")
+    return float(m.group()) if m else None
+
+
+def _svg_transform(text: str) -> tuple[float, float, float]:
+    """translate(tx,ty) and rotate(deg) as svglite writes them; other transforms are not read."""
+    tx = ty = rot = 0.0
+    m = re.search(r"translate\(\s*([^,\s)]+)[\s,]+([^)\s]+)\s*\)", text)
+    if m:
+        tx, ty = float(m.group(1)), float(m.group(2))
+    m = re.search(r"rotate\(\s*([^)\s,]+)", text)
+    if m:
+        rot = float(m.group(1))
+    return tx, ty, rot
+
+
+def check_text_clipping(svg: Path | None, raw_bytes: bytes | None = None) -> list[tuple[str, str]]:
+    """Text runs that end outside the SVG page.
+
+    Each <text> carrying textLength (svglite writes one per run) is placed from x, y, text-anchor and a
+    translate/rotate transform, and its baseline span is compared with the viewBox. A run further than
+    CLIP_SLACK outside the page is an error: a scatter-plot key printed "No 16S genus on reco" and
+    passed every other check. Runs without a recorded length, or a figure without an SVG, cannot be
+    measured; that is reported as an info row naming what was not measured, and is never counted as clean.
+    """
+    import math
+    if svg is None:
+        return [("info", "text clipping not checked: no SVG next to the figure")]
+    try:
+        root = ET.parse(io.BytesIO(raw_bytes) if raw_bytes is not None else svg).getroot()
+    except (ET.ParseError, OSError):
+        return [("info", "text clipping not checked: SVG unreadable")]
+    box = [_svg_float(v) for v in (root.get("viewBox") or "").replace(",", " ").split()]
+    if len(box) == 4 and None not in box:
+        x0, y0, width, height = box
+    else:
+        width, height = _svg_float(root.get("width")), _svg_float(root.get("height"))
+        x0 = y0 = 0.0
+        if width is None or height is None:
+            return [("info", "text clipping not checked: SVG has no viewBox or size")]
+    x1, y1 = x0 + width, y0 + height
+    measured, unmeasured, off = 0, 0, []
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] != "text":
+            continue
+        word = " ".join("".join(el.itertext()).split())
+        if not word:
+            continue
+        length = _svg_float(el.get("textLength"))
+        if length is None:
+            unmeasured += 1
+            continue
+        measured += 1
+        style = el.get("style", "")
+        anchor = el.get("text-anchor") or (re.search(r"text-anchor:\s*(\w+)", style) or [None, "start"])[1]
+        size = _svg_float((re.search(r"font-size:\s*([^;]+)", style) or [None, None])[1]) or 0.0
+        tx, ty, rot = _svg_transform(el.get("transform", ""))
+        x, y = (_svg_float(el.get("x")) or 0.0) + tx, (_svg_float(el.get("y")) or 0.0) + ty
+        start = {"middle": -length / 2, "end": -length}.get(anchor, 0.0)
+        c, s_ = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+        points = []
+        for along in (start, start + length):
+            for up in (0.0, 0.7 * size):  # baseline and an approximate cap height
+                points.append((x + along * c + up * s_, y + along * s_ - up * c))
+        worst = None
+        for px, py in points:
+            for edge, gap in (("left", x0 - px), ("right", px - x1), ("top", y0 - py), ("bottom", py - y1)):
+                if gap > CLIP_SLACK and (worst is None or gap > worst[1]):
+                    worst = (edge, gap)
+        if worst:
+            off.append(f"{word!r} {worst[1]:.1f} past the {worst[0]} edge")
+    flags: list[tuple[str, str]] = []
+    if off:
+        flags.append(("error", f"text runs off the page ({len(off)} of {measured} measured runs): "
+                               + "; ".join(off[:6]) + ("; ..." if len(off) > 6 else "")))
+    if unmeasured:
+        flags.append(("info", f"text clipping not checked for {unmeasured} SVG text runs "
+                                     "without a recorded length"))
+    if not off and measured:
+        flags.append(("info", f"text clipping: {measured} measured text runs inside the page"))
+    if not measured and not unmeasured:
+        flags.append(("info", "text clipping not checked: no text in the SVG"))
+    return flags
+
+
 class RenderPacketWriteConflict(ValueError):
     """QA report destinations must be fresh, independent of receipt validity."""
 
@@ -668,6 +761,7 @@ def run(paths: list[Path], out: Path, ocr_mode: str = "auto", bioassay: bool = F
     # hash or defect obligations. Keep row state separate; only OCR of the
     # identical review image is shared by path.
     texts: dict[int, list[str] | None] = {}
+    svgs: dict[int, tuple[Path | None, bytes | None]] = {}
     need_ocr = {}
     bound_ocr_bytes = {}
     review_buffers = {}
@@ -701,6 +795,7 @@ def run(paths: list[Path], out: Path, ocr_mode: str = "auto", bioassay: bool = F
         svg = None if any(lv == "error" for lv, _ in flags) else (packet.svg if packet is not None else next(
             (c for c in (source.with_suffix(".svg"), f.with_suffix(".svg")) if c.exists()), None))
         texts[index] = (svg_text(svg, packet.buffers[svg]) if packet is not None else svg_text(svg)) if svg else None
+        svgs[index] = (svg, packet.buffers[svg] if packet is not None and svg is not None else None)
         if texts[index] is None and review_hash is not None and not any(lv == "error" for lv, _ in packet_flags[index]):
             need_ocr[f] = review_hash
             if packet is not None:
@@ -732,6 +827,7 @@ def run(paths: list[Path], out: Path, ocr_mode: str = "auto", bioassay: bool = F
         elif f.is_file():
             flags += check_image(f, want_dpi, print_width_in)
         flags += check_text_size(source, print_width_in, min_text_pt, packet, None if f == source else f)
+        flags += check_text_clipping(*svgs.get(index, (None, None)))
         flags += check_files(source, packet) if packet is not None else check_files(source)
         if bioassay:
             if not MATERIAL.search(f.name):

@@ -8,7 +8,6 @@ mamey/cross_strain_figures.py::_save
 mamey/figures_extra.py::fig_class_distribution
 mamey/kcb_locusmap.py::render_region
 mamey/locus_map.py::render_locus_map
-mamey/locus_map_v8.py::render_bgc_v8
 mamey/master_figure_atlas.py::_save
 mamey/render_brief.py::fig_landscape
 tools/cluster_alignment.py::render

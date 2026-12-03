@@ -67,6 +67,10 @@ from .render_safe import safe_savefig_dpi as _safe_dpi
 
 SCHEMA_VERSION = "sapote-locus-map-v8-receipt-v1"
 MAX_LABELS_PER_LANE = 80
+# Each gene's first core domain (first sec_met_domains token) is printed under its tag.
+MAX_DOMAIN_LABEL_CHARS = 18
+DOMAIN_RAIL_UNITS = 0.85   # extra label-rail depth per lane, in map-axis data units
+DOMAIN_RAIL_IN = 1.0       # the same depth in inches of axis height
 CLAIM_CEILING = (
     "Comparator and per-gene values show similarity, not product identity. "
     "Domain/HMM/motif calls show biosynthetic capacity only. This figure does not establish "
@@ -582,11 +586,48 @@ def _draw_label_rail(ax, genes: list[GeneRow], minx: float, maxx: float) -> int:
         slot = left + step * index
         mid = (gene.start + gene.end) / 2.0
         lane = index % lanes
-        baseline = -0.53 - lane * 0.82
+        baseline = -0.53 - lane * (0.82 + _domain_rail_units(genes))
         ax.plot([mid, slot], [0.28, baseline + 0.07], color="#8A949C", lw=0.5, zorder=1)
         ax.text(slot, baseline, gene.locus_tag, ha="center", va="top", rotation=90,
                 fontsize=6.6, fontweight="bold", color=INK, clip_on=False)
     return lanes
+
+
+def _domain_label(gene: GeneRow) -> str:
+    """First core domain of a gene, cut to MAX_DOMAIN_LABEL_CHARS; empty when none."""
+    if not gene.domains:
+        return ""
+    token = " ".join(str(gene.domains[0]).split())
+    if len(token) <= MAX_DOMAIN_LABEL_CHARS:
+        return token
+    return token[: MAX_DOMAIN_LABEL_CHARS - 1] + "…"
+
+
+def _domain_rail_units(genes: list[GeneRow]) -> float:
+    return DOMAIN_RAIL_UNITS if any(_domain_label(g) for g in genes) else 0.0
+
+
+def _map_axis_height_in(genes: list[GeneRow]) -> float:
+    """Inches the map axis needs: the arrows, every label lane and its domain labels."""
+    lanes = _label_lane_count(len(genes))
+    extra = DOMAIN_RAIL_IN if any(_domain_label(g) for g in genes) else 0.0
+    return 3.0 + (lanes - 1) * (0.9 + extra) + extra
+
+
+def _draw_domain_labels(ax, genes: list[GeneRow], tags) -> int:
+    """Print each gene's first core domain under the end of its locus tag."""
+    drawn = 0
+    for gene, tag in zip(genes, tags):
+        label = _domain_label(gene)
+        if not label:
+            continue
+        text = ax.annotate(label, xy=(0.5, 0.0), xycoords=tag, xytext=(0, -2),
+                           textcoords="offset points", ha="right", va="center",
+                           rotation=90, rotation_mode="anchor", fontsize=6.6, color=MUTED,
+                           annotation_clip=False)
+        text._domain_label = True
+        drawn += 1
+    return drawn
 
 
 def _draw_map_axis(ax, genes: list[GeneRow], comparator: Comparator, title: str) -> int:
@@ -607,9 +648,12 @@ def _draw_map_axis(ax, genes: list[GeneRow], comparator: Comparator, title: str)
         patch.set_joinstyle("round")
         patch.set_capstyle("round")
         ax.add_patch(patch)
+    first_text = len(ax.texts)
     label_lanes = _draw_label_rail(ax, genes, minx, maxx)
+    ax._domain_labels_drawn = _draw_domain_labels(ax, genes, ax.texts[first_text:])
+    extra = _domain_rail_units(genes)
     ax.set_xlim(minx - pad, maxx + pad)
-    ax.set_ylim(-1.25 - (label_lanes - 1) * 0.82, 1.18)
+    ax.set_ylim(-1.25 - (label_lanes - 1) * (0.82 + extra) - extra, 1.18)
     ax.set_yticks([])
     ax.xaxis.set_major_locator(MaxNLocator(nbins=6, prune="both"))
     ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x/1000:.1f} kb"))
@@ -622,10 +666,46 @@ def _draw_map_axis(ax, genes: list[GeneRow], comparator: Comparator, title: str)
     return label_lanes
 
 
+# Evidence panel layout, in inches, so a row's height follows its wrapped evidence lines.
+_EV_HEADER_IN = 0.40      # panel title band
+_EV_FIRST_LINE_IN = 0.15  # tag / identity line, down to the first evidence line
+_EV_LINE_IN = 0.105       # one wrapped evidence line at 6.2 pt with 1.05 spacing
+_EV_ROW_GAP_IN = 0.07     # space between rows
+_EV_BOTTOM_IN = 0.22      # footnote band
+
+
+def _evidence_blocks(genes: list[GeneRow], comparator: Comparator):
+    """Selected genes with their wrapped evidence, split into columns.
+
+    Returns (blocks, columns, column_heights_in). Each block is
+    (gene, wrapped_text, line_count, hidden_token_count, column).
+    """
+    selected = [gene for gene in genes if gene.locus_tag in comparator.genes]
+    columns = 2 if len(selected) > 10 else 1
+    rows_per_col = math.ceil(len(selected) / columns) if selected else 0
+    blocks = []
+    heights = [0.0] * columns
+    for index, gene in enumerate(selected):
+        col = index // rows_per_col
+        evidence, hidden = _compact_evidence(gene)
+        wrapped = textwrap.fill(evidence, width=74 if columns == 2 else 150,
+                                break_long_words=False, break_on_hyphens=False)
+        lines = wrapped.count("\n") + 1
+        blocks.append((gene, wrapped, lines, hidden, col))
+        heights[col] += _EV_FIRST_LINE_IN + lines * _EV_LINE_IN + _EV_ROW_GAP_IN
+    return blocks, columns, heights
+
+
+def _evidence_panel_height_in(genes: list[GeneRow], comparator: Comparator) -> float:
+    """Inches the evidence panel needs so no row runs into the next."""
+    _blocks, _columns, heights = _evidence_blocks(genes, comparator)
+    return _EV_HEADER_IN + max(heights, default=0.0) + _EV_BOTTOM_IN
+
+
 def _draw_evidence_axis(ax, genes: list[GeneRow], comparator: Comparator) -> tuple[int, int]:
     ax.axis("off")
-    selected = [gene for gene in genes if gene.locus_tag in comparator.genes]
-    if not selected:
+    blocks, columns, _heights = _evidence_blocks(genes, comparator)
+    if not blocks:
         ax.text(0.01, 0.93, "Comparator per-gene evidence", fontsize=10.5,
                 fontweight="bold", color=INK, transform=ax.transAxes)
         ax.text(0.01, 0.76, "No package-bound MIBiG comparator rows for this locus.",
@@ -633,41 +713,37 @@ def _draw_evidence_axis(ax, genes: list[GeneRow], comparator: Comparator) -> tup
         return 0, 0
 
     ax.text(0.01, 0.97,
-            f"Selected comparator per-gene evidence — {len(selected)} exact genes",
+            f"Selected comparator per-gene evidence — {len(blocks)} exact genes",
             fontsize=10.5, fontweight="bold", color=INK, transform=ax.transAxes)
-    columns = 2 if len(selected) > 10 else 1
-    rows_per_col = math.ceil(len(selected) / columns)
-    top = 0.89
-    bottom = 0.05
-    row_h = (top - bottom) / max(rows_per_col, 1)
+    axis_h_in = max(ax.get_position().height * ax.figure.get_figheight(), 1e-6)
+    per_in = 1.0 / axis_h_in
+    y_by_col = [1.0 - _EV_HEADER_IN * per_in] * columns
     hidden_total = 0
-    for index, gene in enumerate(selected):
-        col = index // rows_per_col
-        row = index % rows_per_col
+    for gene, wrapped, lines, hidden, col in blocks:
         x = 0.01 + col * 0.5
-        y = top - row * row_h
+        y = y_by_col[col]
         metric = comparator.genes[gene.locus_tag]
         ax.text(x, y, gene.locus_tag, fontsize=7.8, fontweight="bold", color=SELECTED,
                 va="top", transform=ax.transAxes)
         ax.text(x + 0.115, y,
                 f"{_format_metric(metric.pct_identity)} id / {_format_coverage(metric.pct_coverage)}",
                 fontsize=7.3, color=INK, va="top", transform=ax.transAxes)
-        evidence, hidden = _compact_evidence(gene)
         hidden_total += hidden
-        wrapped = textwrap.fill(evidence, width=74 if columns == 2 else 150,
-                                break_long_words=False, break_on_hyphens=False)
-        ax.text(x + 0.115, y - min(0.040, row_h * 0.42), wrapped, fontsize=6.2,
+        ax.text(x + 0.115, y - _EV_FIRST_LINE_IN * per_in, wrapped, fontsize=6.2,
                 color=MUTED, va="top", linespacing=1.05, transform=ax.transAxes)
-        ax.plot([x, x + 0.47], [y - row_h * 0.78, y - row_h * 0.78],
+        block_h = (_EV_FIRST_LINE_IN + lines * _EV_LINE_IN + _EV_ROW_GAP_IN) * per_in
+        rule_y = y - block_h + _EV_ROW_GAP_IN * per_in * 0.5
+        ax.plot([x, x + 0.47], [rule_y, rule_y],
                 color="#E1E6E4", lw=0.35, transform=ax.transAxes, clip_on=False)
+        y_by_col[col] = y - block_h
     if any(
         comparator.genes[gene.locus_tag].pct_coverage is not None
         and comparator.genes[gene.locus_tag].pct_coverage > 100
-        for gene in selected
+        for gene, *_rest in blocks
     ):
         ax.text(0.99, 0.01, "* source-reported coverage shown uncapped", fontsize=6.2,
                 color=MUTED, ha="right", va="bottom", transform=ax.transAxes)
-    return len(selected), hidden_total
+    return len(blocks), hidden_total
 
 
 def render_bgc_v8(
@@ -729,15 +805,39 @@ def render_bgc_v8(
     n_selected = len([g for g in genes if g.locus_tag in comparator.genes])
     rows_per_col = math.ceil(max(n_selected, 1) / (2 if n_selected > 10 else 1))
     planned_label_lanes = _label_lane_count(len(genes))
-    fig_h = max(8.8, 5.6 + rows_per_col * 0.34 + (planned_label_lanes - 1) * 0.9)
-    fig = plt.figure(figsize=(16.0, fig_h), dpi=180, facecolor="white")
-    grid = fig.add_gridspec(
-        2, 1,
-        height_ratios=[3.0 + (planned_label_lanes - 1) * 0.9, max(3.8, rows_per_col * 0.33)],
-        hspace=0.12,
-    )
-    map_ax = fig.add_subplot(grid[0])
-    evidence_ax = fig.add_subplot(grid[1])
+    if n_selected:
+        suptitle_y, top, bottom = 0.995, 0.91, 0.075
+        map_h = _map_axis_height_in(genes)
+        evidence_h = max(3.8, rows_per_col * 0.33,
+                         _evidence_panel_height_in(genes, comparator))
+        # Two rows with hspace 0.12 take 1.06 x the summed axis heights; size the page so
+        # the evidence axis gets at least the inches its wrapped rows need.
+        fig_h = max(8.8, 2.6 + _map_axis_height_in(genes) + rows_per_col * 0.34,
+                    1.06 * (map_h + evidence_h) / (top - bottom))
+        fig = plt.figure(figsize=(16.0, fig_h), dpi=180, facecolor="white")
+        grid = fig.add_gridspec(
+            2, 1,
+            height_ratios=[map_h, evidence_h],
+            hspace=0.12, left=0.055, right=0.985, top=top, bottom=bottom,
+        )
+        map_ax = fig.add_subplot(grid[0])
+        evidence_ax = fig.add_subplot(grid[1])
+    else:
+        # No comparator genes: the evidence panel would only hold a "no rows" line under an
+        # empty half page. Draw the map alone; the comparator line above it already says
+        # the comparator is unavailable. Margins are fixed in inches. The map title sits at
+        # a fraction of the axis height above the axis, so the top margin grows with the
+        # axis; the bottom margin holds the tick labels and the legend band below them.
+        axis_h = _map_axis_height_in(genes)
+        top_in = 0.6 + 0.09 * axis_h
+        bottom_in = 0.80
+        fig_h = axis_h + top_in + bottom_in
+        fig = plt.figure(figsize=(16.0, fig_h), dpi=180, facecolor="white")
+        map_ax = fig.add_subplot(1, 1, 1)
+        evidence_ax = None
+        suptitle_y = 1.0 - 0.044 / fig_h
+        top = 1.0 - top_in / fig_h
+        bottom = bottom_in / fig_h
 
     ident = f"{strain_id} / {node} / {region} / {bgc_id}"
     if products:
@@ -752,7 +852,10 @@ def render_bgc_v8(
     label_lanes = _draw_map_axis(map_ax, genes, comparator, ident)
     map_ax.text(0.0, 1.02, comparator_line, transform=map_ax.transAxes,
                 fontsize=8.3, color=MUTED, va="bottom")
-    selected_displayed, hidden_tokens = _draw_evidence_axis(evidence_ax, genes, comparator)
+    if evidence_ax is not None:
+        selected_displayed, hidden_tokens = _draw_evidence_axis(evidence_ax, genes, comparator)
+    else:
+        selected_displayed, hidden_tokens = 0, 0
 
     legend = []
     if comparator.genes:
@@ -767,13 +870,13 @@ def render_bgc_v8(
         if any(g.role == role and g.locus_tag not in comparator.genes for g in genes):
             legend.append(Patch(facecolor=color, label=label))
     legend.append(Line2D([0], [0], color="#8A949C", lw=0.8, label="Exact-label leader"))
-    fig.legend(handles=legend, loc="upper center", bbox_to_anchor=(0.5, 0.955),
+    # The legend sits in the bottom band. At a fixed figure height near the top it ran
+    # into the locus title, which is placed relative to the map axis.
+    fig.legend(handles=legend, loc="lower center", bbox_to_anchor=(0.5, 0.012),
                ncol=6, frameon=False, fontsize=7.4)
     fig.suptitle("Sapote-Mamey locus map v8 — evidence-dense exact-locus view",
-                 fontsize=14.0, fontweight="bold", color=INK, y=0.995)
-    fig.text(0.5, 0.012, CLAIM_CEILING, ha="center", va="bottom",
-             fontsize=6.5, color=MUTED, wrap=True)
-    fig.subplots_adjust(left=0.055, right=0.985, top=0.91, bottom=0.075)
+                 fontsize=14.0, fontweight="bold", color=INK, y=suptitle_y)
+    fig.subplots_adjust(left=0.055, right=0.985, top=top, bottom=bottom)
 
     png = out / f"{bgc_id}_locus_map.png"
     svg = out / f"{bgc_id}_locus_map.svg"
@@ -841,6 +944,7 @@ def render_bgc_v8(
         "bgc_id": bgc_id,
         "gene_count": len(genes),
         "exact_labels_displayed": len(genes),
+        "domain_labels_displayed": getattr(map_ax, "_domain_labels_drawn", 0),
         "exact_labels_suppressed": 0,
         "label_layout": {
             "strategy": "adaptive_multi_lane",
